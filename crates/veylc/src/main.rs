@@ -4,9 +4,10 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use veyl_diag::DiagnosticEmitter;
-use veylc::{check_file, compile_file, emit_ir, test_file};
+use veyl_solver::smt::SmtBackendKind;
+use veylc::{check_file, compile_file, emit_ir, emit_smt2, test_file, verify_file};
 
-const VERSION: &str = "0.2.0";
+const VERSION: &str = "0.3.0";
 
 #[derive(Parser)]
 #[command(name = "veylc", version = VERSION, about = "Veyll compiler (check, solve, compile, emit-ir)")]
@@ -41,6 +42,20 @@ enum Commands {
     },
     /// Run `test` blocks inside a .vyl file
     Test {
+        file: PathBuf,
+    },
+    /// Symbolically verify temporal invariants via SMT backend
+    Verify {
+        file: PathBuf,
+        #[arg(long, default_value = "auto")]
+        smt: String,
+        #[arg(long)]
+        no_cache: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Emit SMT-LIB2 verification script
+    EmitSmt2 {
         file: PathBuf,
     },
 }
@@ -101,6 +116,22 @@ fn main() -> Result<()> {
                     std::process::exit(1);
                 }
             }
+            Err(errs) => print_errors_and_exit(&file, errs),
+        },
+        Commands::Verify {
+            file,
+            smt,
+            no_cache,
+            json,
+        } => {
+            let backend = SmtBackendKind::from_str_opt(&smt).unwrap_or(SmtBackendKind::Auto);
+            match verify_file(&file, backend, !no_cache, json) {
+                Ok(res) => res.render()?,
+                Err(errs) => print_errors_and_exit(&file, errs),
+            }
+        }
+        Commands::EmitSmt2 { file } => match emit_smt2(&file) {
+            Ok(script) => println!("{}", script),
             Err(errs) => print_errors_and_exit(&file, errs),
         },
     }

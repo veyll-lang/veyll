@@ -4,10 +4,14 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 use std::path::{Path, PathBuf};
 use veyl_diag::{explain_code, DiagnosticEmitter, StatusMarker};
+use veyl_solver::smt::SmtBackendKind;
 use veyl_syntax::span::FileId;
-use veylc::{check_file, format_source, run_file, test_file, trace_file};
+use veylc::{
+    check_file, emit_smt2, format_source, replay_trace_file, run_file, save_trace_file,
+    test_file, trace_file, verify_file,
+};
 
-const VERSION: &str = "0.2.0";
+const VERSION: &str = "0.3.0";
 
 #[derive(Parser)]
 #[command(name = "veyl", version = VERSION, about = "Veyll — Beyond linear execution.", long_about = None)]
@@ -36,6 +40,18 @@ enum Commands {
         /// Output as JSON
         #[arg(long)]
         json: bool,
+        /// Run symbolic SMT verification across unbounded time
+        #[arg(long)]
+        verify: bool,
+        /// SMT backend (`auto`, `z3`, `cvc5`, `builtin`)
+        #[arg(long, default_value = "auto")]
+        smt: String,
+        /// Disable incremental solver cache
+        #[arg(long)]
+        no_cache: bool,
+        /// Emit SMT-LIB2 verification script instead of running check
+        #[arg(long)]
+        emit_smt2: bool,
     },
     /// Execute valid timelines deterministically
     Run {
@@ -44,6 +60,23 @@ enum Commands {
         /// Replay from a specific state hash
         #[arg(long)]
         replay: Option<String>,
+        /// Export portable .vyltrace bundle to PATH
+        #[arg(long)]
+        save_trace: Option<PathBuf>,
+    },
+    /// Replay and verify a portable .vyltrace bundle
+    Replay {
+        /// Input .vyltrace file
+        trace_file: PathBuf,
+        /// Filter to a specific timeline ID
+        #[arg(long)]
+        timeline: Option<u64>,
+        /// Filter to a specific tick
+        #[arg(long)]
+        tick: Option<i64>,
+        /// Verify Merkle root integrity of every tick
+        #[arg(long, default_value = "true")]
+        verify: bool,
     },
     /// Print ASCII timeline branch graph with constraint planes
     Trace {
@@ -75,8 +108,26 @@ fn main() -> Result<()> {
 
     match cli.command {
         Commands::New { name, dir } => cmd_new(name, dir),
-        Commands::Check { file, timeline, json } => cmd_check(file, timeline, json),
-        Commands::Run { file, replay } => cmd_run(file, replay),
+        Commands::Check {
+            file,
+            timeline,
+            json,
+            verify,
+            smt,
+            no_cache,
+            emit_smt2: do_smt2,
+        } => cmd_check(file, timeline, json, verify, smt, no_cache, do_smt2),
+        Commands::Run {
+            file,
+            replay,
+            save_trace,
+        } => cmd_run(file, replay, save_trace),
+        Commands::Replay {
+            trace_file,
+            timeline,
+            tick,
+            verify,
+        } => cmd_replay(trace_file, timeline, tick, verify),
         Commands::Trace { file } => cmd_trace(file),
         Commands::Fmt { path, check } => cmd_fmt(path, check),
         Commands::Test { path } => cmd_test(path),
@@ -128,7 +179,37 @@ fn cmd_new(name: String, dir: Option<PathBuf>) -> Result<()> {
     Ok(())
 }
 
-fn cmd_check(file: PathBuf, timeline: String, json: bool) -> Result<()> {
+#[allow(clippy::too_many_arguments)]
+fn cmd_check(
+    file: PathBuf,
+    timeline: String,
+    json: bool,
+    verify: bool,
+    smt: String,
+    no_cache: bool,
+    do_smt2: bool,
+) -> Result<()> {
+    if do_smt2 {
+        match emit_smt2(&file) {
+            Ok(script) => {
+                println!("{}", script);
+                return Ok(());
+            }
+            Err(errors) => print_errors_and_exit(&file, errors),
+        }
+    }
+
+    if verify {
+        let backend = SmtBackendKind::from_str_opt(&smt).ok_or_else(|| {
+            anyhow::anyhow!("Invalid --smt backend '{}': expected auto, z3, cvc5, or builtin", smt)
+        })?;
+        match verify_file(&file, backend, !no_cache, json) {
+            Ok(result) => result.render()?,
+            Err(errors) => print_errors_and_exit(&file, errors),
+        }
+        return Ok(());
+    }
+
     let filter = if timeline == "all" {
         None
     } else {
@@ -146,10 +227,37 @@ fn cmd_check(file: PathBuf, timeline: String, json: bool) -> Result<()> {
     Ok(())
 }
 
-fn cmd_run(file: PathBuf, replay: Option<String>) -> Result<()> {
+fn cmd_run(file: PathBuf, replay: Option<String>, save_trace: Option<PathBuf>) -> Result<()> {
+    if let Some(out_path) = save_trace {
+        match save_trace_file(&file, &out_path) {
+            Ok(trace) => {
+                println!(
+                    "\n  {} Saved portable .vyltrace bundle: {} ({} timelines)\n",
+                    StatusMarker::Satisfied.as_str(),
+                    out_path.display(),
+                    trace.timelines.len()
+                );
+            }
+            Err(errors) => print_errors_and_exit(&file, errors),
+        }
+    }
+
     match run_file(&file, replay) {
         Ok(result) => result.render()?,
         Err(errors) => print_errors_and_exit(&file, errors),
+    }
+    Ok(())
+}
+
+fn cmd_replay(
+    trace_path: PathBuf,
+    timeline: Option<u64>,
+    tick: Option<i64>,
+    verify: bool,
+) -> Result<()> {
+    match replay_trace_file(&trace_path, timeline, tick, verify) {
+        Ok(result) => result.render()?,
+        Err(errors) => print_errors_and_exit(&trace_path, errors),
     }
     Ok(())
 }

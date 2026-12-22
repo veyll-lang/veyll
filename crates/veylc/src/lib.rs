@@ -9,8 +9,15 @@ use veyl_hir::{
     module_loader::load_project_module, BranchKind, HirBinaryOp, HirExpr, HirLiteral, HirModule,
     HirTemporalIndex, HirUnaryOp, Quantifier,
 };
-use veyl_runtime::{Timeline, TimelineId, TimelineVM};
-use veyl_solver::{run_module_tests, solve_module, ConvergedBranch, PrunedBranch, SolveResult, TestOutcome};
+use veyl_runtime::{
+    trace_format::{TraceBranchEvent, TraceConverged, TracePruned, TraceTick, TraceTimeline},
+    Timeline, TimelineId, TimelineVM, VylTrace,
+};
+use veyl_solver::{
+    run_module_tests,
+    smt::{verify_module, ProofStatus, SmtBackendKind, SmtLib2Encoder, VerificationReport},
+    solve_module, ConvergedBranch, PrunedBranch, SolveResult, TestOutcome,
+};
 use veyl_syntax::ast::{
     BinaryOp, BranchDecl, ConstraintDecl, Expr, FunctionDecl, Item, Literal, Pattern, Stmt,
     TemporalIndex, UnaryOp,
@@ -28,6 +35,275 @@ pub fn compile_file(path: &Path) -> Result<HirModule, Vec<Diagnostic>> {
 pub fn test_file(path: &Path) -> Result<Vec<TestOutcome>, Vec<Diagnostic>> {
     let hir = compile_file(path)?;
     run_module_tests(&hir)
+}
+
+/// Symbolically verify temporal invariants using the hybrid SMT solver.
+pub fn verify_file(
+    path: &Path,
+    backend: SmtBackendKind,
+    use_cache: bool,
+    json_output: bool,
+) -> Result<VerifyResult, Vec<Diagnostic>> {
+    let hir = compile_file(path)?;
+    let report = verify_module(&hir, backend, use_cache)?;
+    Ok(VerifyResult {
+        file_path: path.display().to_string(),
+        report,
+        json_output,
+    })
+}
+
+/// Emit the SMT-LIB2 verification script for a `.vyl` file.
+pub fn emit_smt2(path: &Path) -> Result<String, Vec<Diagnostic>> {
+    let hir = compile_file(path)?;
+    Ok(SmtLib2Encoder::encode_module(&hir))
+}
+
+/// Result of symbolic SMT verification.
+pub struct VerifyResult {
+    pub file_path: String,
+    pub report: VerificationReport,
+    pub json_output: bool,
+}
+
+impl VerifyResult {
+    pub fn render(&self) -> std::io::Result<()> {
+        if self.json_output {
+            println!("{}", serde_json::to_string_pretty(&self.report).unwrap());
+            return Ok(());
+        }
+        let mut stdout = StandardStream::stdout(ColorChoice::Always);
+        writeln!(
+            stdout,
+            "\n  VEYLL 0.3.0 · symbolic SMT verifier (backend: {}, cache: {})\n",
+            self.report.backend_used,
+            if self.report.cache_hit { "hit" } else { "miss" }
+        )?;
+
+        let total = self.report.proofs.len();
+        for (idx, p) in self.report.proofs.iter().enumerate() {
+            let branch_char = if idx + 1 == total { "└─" } else { "├─" };
+            match &p.status {
+                ProofStatus::Proved { method } => {
+                    writeln!(
+                        stdout,
+                        "  {} constraint `{}`   {} PROVED       ({})",
+                        branch_char,
+                        p.constraint_name,
+                        StatusMarker::Satisfied.as_str(),
+                        method
+                    )?;
+                }
+                ProofStatus::Conditional { guard, counterexample } => {
+                    writeln!(
+                        stdout,
+                        "  {} constraint `{}`   {} CONDITIONAL  requires: {}",
+                        branch_char,
+                        p.constraint_name,
+                        StatusMarker::Branched.as_str(),
+                        guard
+                    )?;
+                    if !counterexample.is_empty() {
+                        let cex: Vec<String> = counterexample
+                            .iter()
+                            .map(|(k, v)| format!("{}={}", k, v))
+                            .collect();
+                        writeln!(stdout, "     └─ counterexample if violated: {}", cex.join(", "))?;
+                    }
+                }
+                ProofStatus::Refuted { tick, counterexample } => {
+                    let cex: Vec<String> = counterexample
+                        .iter()
+                        .map(|(k, v)| format!("{}={}", k, v))
+                        .collect();
+                    writeln!(
+                        stdout,
+                        "  {} constraint `{}`   {} REFUTED      at t={:02} ({})",
+                        branch_char,
+                        p.constraint_name,
+                        StatusMarker::Violated.as_str(),
+                        tick,
+                        cex.join(", ")
+                    )?;
+                }
+                ProofStatus::Unknown { reason } => {
+                    writeln!(
+                        stdout,
+                        "  {} constraint `{}`   {} BOUNDED      ({})",
+                        branch_char,
+                        p.constraint_name,
+                        StatusMarker::Branched.as_str(),
+                        reason
+                    )?;
+                }
+            }
+        }
+
+        if !self.report.param_bounds.is_empty() {
+            writeln!(stdout, "\n  Parametric branch safety bounds:")?;
+            for b in &self.report.param_bounds {
+                writeln!(stdout, "    • branch `{}`: {}", b.branch_name, b.param_guards.join(" && "))?;
+            }
+        }
+        writeln!(stdout)?;
+        Ok(())
+    }
+}
+
+/// Export a portable `.vyltrace` bundle for a `.vyl` file.
+pub fn save_trace_file(path: &Path, out_path: &Path) -> Result<VylTrace, Vec<Diagnostic>> {
+    let hir = compile_file(path)?;
+    let solve = solve_module(&hir)?;
+
+    let mut timelines = Vec::new();
+    for (id, tl) in &solve.timelines {
+        let max_tick = tl.store.max_tick();
+        let mut ticks = Vec::new();
+        for t in tl.store.all_ticks() {
+            let root_hash = tl.store.get_hash(t).to_string();
+            let values = tl.store.get_all_at_tick(t);
+            let branch_event = tl.branch_history.iter().find(|ev| ev.tick == t).map(|ev| {
+                TraceBranchEvent {
+                    branch_name: ev.branch_name.clone(),
+                    arm_kind: match ev.arm_kind {
+                        BranchKind::Commit => "commit".to_string(),
+                        BranchKind::Revert => "revert".to_string(),
+                    },
+                }
+            });
+            ticks.push(TraceTick {
+                tick: t,
+                root_hash,
+                values,
+                branch_event,
+            });
+        }
+        timelines.push(TraceTimeline {
+            id: id.0,
+            max_tick,
+            final_hash: tl.store.get_hash(max_tick).to_string(),
+            ticks,
+        });
+    }
+
+    let trace = VylTrace {
+        schema_version: "0.3.0".to_string(),
+        source_file: path.display().to_string(),
+        canonical_float_mode: "ieee754-canonical".to_string(),
+        timelines,
+        pruned: solve
+            .pruned
+            .iter()
+            .map(|p| TracePruned {
+                timeline_id: p.timeline_id.0,
+                constraint_name: p.constraint_name.clone(),
+                violation_tick: p.violation_tick,
+                violation_value: p.violation_value.clone(),
+            })
+            .collect(),
+        converged: solve
+            .converged
+            .iter()
+            .map(|c| TraceConverged {
+                from: c.from.0,
+                into: c.into.0,
+                at_tick: c.at_tick,
+                state_hash: c.state_hash.to_string(),
+            })
+            .collect(),
+    };
+
+    let json = trace
+        .to_json()
+        .map_err(|e| vec![Diagnostic::error(e, Span::default())])?;
+    std::fs::write(out_path, json)
+        .map_err(|e| vec![Diagnostic::error(format!("Failed to write trace: {}", e), Span::default())])?;
+    Ok(trace)
+}
+
+/// Replay and optionally verify a portable `.vyltrace` bundle.
+pub fn replay_trace_file(
+    trace_path: &Path,
+    timeline_filter: Option<u64>,
+    tick_filter: Option<i64>,
+    verify: bool,
+) -> Result<TraceReplayResult, Vec<Diagnostic>> {
+    let raw = std::fs::read_to_string(trace_path).map_err(|e| {
+        vec![Diagnostic::error(
+            format!("Failed to read '{}': {}", trace_path.display(), e),
+            Span::default(),
+        )]
+    })?;
+    let trace = VylTrace::from_json(&raw).map_err(|e| vec![Diagnostic::error(e, Span::default())])?;
+    let verified_ticks = if verify {
+        Some(
+            trace
+                .verify_integrity()
+                .map_err(|e| vec![Diagnostic::error(e, Span::default()).with_code(codes::REPLAY_HASH_MISMATCH)])?,
+        )
+    } else {
+        None
+    };
+    Ok(TraceReplayResult {
+        trace,
+        timeline_filter,
+        tick_filter,
+        verified_ticks,
+    })
+}
+
+pub struct TraceReplayResult {
+    pub trace: VylTrace,
+    pub timeline_filter: Option<u64>,
+    pub tick_filter: Option<i64>,
+    pub verified_ticks: Option<usize>,
+}
+
+impl TraceReplayResult {
+    pub fn render(&self) -> std::io::Result<()> {
+        let mut stdout = StandardStream::stdout(ColorChoice::Always);
+        writeln!(
+            stdout,
+            "\n  VEYLL 0.3.0 · portable .vyltrace replay ({})\n",
+            self.trace.source_file
+        )?;
+        if let Some(n) = self.verified_ticks {
+            writeln!(
+                stdout,
+                "  {} MERKLE INTEGRITY VERIFIED ({} ticks, {})\n",
+                StatusMarker::Satisfied.as_str(),
+                n,
+                self.trace.canonical_float_mode
+            )?;
+        }
+
+        for tl in &self.trace.timelines {
+            if let Some(tf) = self.timeline_filter {
+                if tl.id != tf {
+                    continue;
+                }
+            }
+            writeln!(
+                stdout,
+                "  {} timeline #{:02}  [t=0 → t={:02}]  final root {}",
+                StatusMarker::Satisfied.as_str(),
+                tl.id,
+                tl.max_tick,
+                tl.final_hash
+            )?;
+            for t in &tl.ticks {
+                if let Some(tk) = self.tick_filter {
+                    if t.tick != tk {
+                        continue;
+                    }
+                }
+                let vals: Vec<String> = t.values.iter().map(|(k, v)| format!("{}={}", k, v)).collect();
+                writeln!(stdout, "    t={:02}  {}  [{}]", t.tick, t.root_hash, vals.join(", "))?;
+            }
+        }
+        writeln!(stdout)?;
+        Ok(())
+    }
 }
 
 /// Emit HIR as formatted JSON.
@@ -76,7 +352,7 @@ impl CheckResult {
     fn render_human(&self) -> std::io::Result<()> {
         let mut stdout = StandardStream::stdout(ColorChoice::Always);
 
-        writeln!(stdout, "\n  VEYLL 0.2.0 · temporal constraint verifier\n")?;
+        writeln!(stdout, "\n  VEYLL 0.3.0 · temporal constraint verifier\n")?;
 
         let constraint_summary = if self.hir.constraints.is_empty() {
             "no constraints".to_string()
@@ -240,9 +516,9 @@ impl RunResult {
         let mut stdout = StandardStream::stdout(ColorChoice::Always);
 
         if let Some(tick) = self.replayed_tick {
-            writeln!(stdout, "\n  VEYLL 0.2.0 · deterministic replay (at t={:02})\n", tick)?;
+            writeln!(stdout, "\n  VEYLL 0.3.0 · deterministic replay (at t={:02})\n", tick)?;
         } else {
-            writeln!(stdout, "\n  VEYLL 0.2.0 · deterministic execution\n")?;
+            writeln!(stdout, "\n  VEYLL 0.3.0 · deterministic execution\n")?;
         }
 
         let total = self.timelines.len();
@@ -289,7 +565,7 @@ impl TraceResult {
         spec.set_fg(Some(Color::Magenta));
         spec.set_bold(true);
         stdout.set_color(&spec)?;
-        writeln!(stdout, "\n  VEYLL 0.2.0 · temporal trace")?;
+        writeln!(stdout, "\n  VEYLL 0.3.0 · temporal trace")?;
         stdout.reset()?;
         writeln!(stdout)?;
 

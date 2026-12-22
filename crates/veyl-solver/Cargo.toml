@@ -13,4 +13,6 @@ veyl-runtime = { path = "../veyl-runtime" }
 veyl-diag = { path = "../veyl-diag" }
 thiserror = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 blake3 = { workspace = true }
+hex = "0.4"

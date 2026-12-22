@@ -27,7 +27,9 @@ jobs:
       - run: cargo run --bin veyl -- check examples/consensus.vyl
       - run: cargo run --bin veyl -- check examples/pendulum.vyl
       - run: cargo run --bin veyl -- check examples/escrow.vyl
+      - run: cargo run --bin veyl -- check --verify examples/vault.vyl
       - run: cargo run --bin veyl -- test examples/escrow.vyl
+      - run: cargo run --bin veyl -- test examples/vault.vyl
       - name: Verify cross-run determinism
         shell: bash
         run: |

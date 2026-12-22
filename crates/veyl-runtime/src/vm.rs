@@ -1,6 +1,6 @@
 //! Timeline VM for stepping and replaying Veyll timelines.
 
-use crate::hash::compute_state_hash;
+use crate::merkle::MerkleTree;
 use crate::store::{StateHash, StateStore};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -84,9 +84,13 @@ impl TimelineVM {
                     replayed.current_tick = tick;
                     replayed.branch_history.retain(|ev| ev.tick <= tick);
 
-                    // Re-verify deterministic hash integrity
+                    // Re-verify deterministic Merkle root hash integrity
                     let values = replayed.store.get_all_at_tick(tick);
-                    let recomputed = compute_state_hash(&values);
+                    let mut tree = MerkleTree::new();
+                    for (k, v) in values {
+                        tree = tree.insert(&k, v);
+                    }
+                    let recomputed = tree.root_hash();
                     if recomputed != hash {
                         return Err(format!(
                             "Replay hash mismatch at timeline {} t={}: expected {}, computed {}",

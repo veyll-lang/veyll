@@ -7,12 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased] — `0.3.0`
+## [Unreleased] — `0.4.0`
 
 ### Planned
-- Hybrid concrete + symbolic SMT solver (Z3 / CVC5)
-- Persistent structural Merkle state tree
-- Portable `.vyltrace` replay format
+- `veyl-mir` mid-level IR with temporal SSA and static constraint elision
+- Bytecode VM, native AOT (`veyl build --release`), and WebAssembly (`--target=wasm32`) backends
+
+---
+
+## [0.3.0] — 2026-12-23
+
+Hybrid symbolic SMT verification, persistent copy-on-write Merkle state store, incremental solver caching, and portable `.vyltrace` replay.
+
+### Added
+- **Persistent Merkle State Store (`veyl-runtime::merkle`):**
+  - Copy-on-write BLAKE3 binary radix Merkle tree (`MerkleTree`) with `O(1)` timeline forks (`step_forward`), `O(1)` root hashing, and `MerkleProof::verify` inclusion proofs.
+  - Canonical IEEE-754 float normalization (`canonical_f64_bits`: unified quiet NaN and `+0.0`/`-0.0`).
+- **Portable `.vyltrace` Format (`veyl-runtime::trace_format`):**
+  - Self-verifying JSON trace bundles (`VylTrace`) with per-tick Merkle root verification (`verify_integrity`).
+  - `veyl run --save-trace <PATH>` and `veyl replay <trace.vyltrace> [--timeline <ID>] [--tick <T>] [--verify]`.
+- **Hybrid Symbolic SMT Solver (`veyl-solver::smt`, `veyl-solver::cache`):**
+  - `SmtLib2Encoder` generating SMT-LIB2 base-case + inductive-step verification scripts (`veyl check --emit-smt2`, `veylc emit-smt2`).
+  - `SolverBackend` supporting external `z3` / `cvc5` subprocesses and `BuiltinSymbolicBackend` (pure-Rust symbolic *k*-induction, parametric safety bound synthesis, and minimal counterexamples).
+  - Incremental `SolverCache` keyed by BLAKE3 module fingerprint (`.veyll-cache/solver-cache.json`).
+  - `veyl check --verify [--smt auto|z3|cvc5|builtin] [--no-cache]` and `veylc verify`.
+- **Examples & Tests:**
+  - `examples/vault.vyl` demonstrating `PROVED` + `CONDITIONAL` symbolic verification and `.vyltrace` tamper detection.
 
 ---
 

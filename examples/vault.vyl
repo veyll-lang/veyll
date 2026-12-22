@@ -1,0 +1,41 @@
+// Veyll v0.3 — Vault Example
+// Demonstrates symbolic SMT verification (Proved + Conditional guards) and portable .vyltrace replay
+
+state VaultBalance(t) : Int = 5000
+state AuditCount(t) : Int = 0
+
+// Proved unconditionally across all t >= 0 via symbolic k-induction
+invariant MonotonicAudit {
+  forall t: AuditCount(t) >= 0
+}
+
+// Conditional invariant: holds iff withdraw(amount) satisfies `amount <= VaultBalance(t)`
+constraint SolventVault {
+  forall t: VaultBalance(t) >= 0
+}
+
+branch withdraw(amount: Int) {
+  commit ~> VaultBalance(t + 1) = VaultBalance(t) - amount
+  commit ~> AuditCount(t + 1) = AuditCount(t) + 1
+  revert ~> VaultBalance(t + 1) = VaultBalance(t)
+  revert ~> AuditCount(t + 1) = AuditCount(t)
+}
+
+branch deposit(amount: Int) {
+  commit ~> VaultBalance(t + 1) = VaultBalance(t) + amount
+  commit ~> AuditCount(t + 1) = AuditCount(t) + 1
+  revert ~> VaultBalance(t + 1) = VaultBalance(t)
+  revert ~> AuditCount(t + 1) = AuditCount(t)
+}
+
+fn main() {
+  withdraw(2000)
+  deposit(1000)
+  withdraw(4500)
+}
+
+test vault_preserves_solvency {
+  withdraw(1500)
+  assert VaultBalance(1) >= 0
+  assert AuditCount(1) >= 0
+}

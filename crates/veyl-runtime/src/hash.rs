@@ -1,8 +1,28 @@
-//! Deterministic state hashing for Veyll.
+//! Deterministic state hashing and canonical IEEE-754 normalization for Veyll.
 
 use crate::store::{StateHash, StateValue};
 use blake3;
 use std::collections::BTreeMap;
+
+/// Normalize IEEE-754 floats deterministically:
+/// - All NaN values map to canonical quiet NaN `0x7ff8_0000_0000_0000`
+/// - `+0.0` and `-0.0` both map to `0.0f64.to_bits()`
+pub fn canonical_f64_bits(f: f64) -> u64 {
+    if f.is_nan() {
+        0x7ff8_0000_0000_0000
+    } else if f == 0.0 {
+        0.0f64.to_bits()
+    } else {
+        f.to_bits()
+    }
+}
+
+/// Hash a single `StateValue` deterministically using BLAKE3.
+pub fn hash_state_value(value: &StateValue) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hash_value(&mut hasher, value);
+    *hasher.finalize().as_bytes()
+}
 
 /// Compute a deterministic BLAKE3 hash of all state values at a tick.
 pub fn compute_state_hash(values: &BTreeMap<String, StateValue>) -> StateHash {
@@ -29,8 +49,7 @@ fn hash_value(hasher: &mut blake3::Hasher, value: &StateValue) {
         }
         StateValue::Float(f) => {
             hasher.update(&[1u8]);
-            let norm = if *f == 0.0 { 0.0 } else { *f };
-            hasher.update(&norm.to_le_bytes());
+            hasher.update(&canonical_f64_bits(*f).to_le_bytes());
         }
         StateValue::Bool(b) => {
             hasher.update(&[2u8, if *b { 1u8 } else { 0u8 }]);

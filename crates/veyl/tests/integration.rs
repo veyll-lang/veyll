@@ -26,7 +26,7 @@ fn test_veyl_check_ledger_human_and_json() {
         .expect("run veyl check");
     assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("VEYLL 0.2.0"));
+    assert!(stdout.contains("VEYLL 0.3.0"));
     assert!(stdout.contains("● VERIFIED"));
     assert!(stdout.contains("✕ PRUNED"));
     assert!(stdout.contains("▲ CONVERGED"));
@@ -95,6 +95,7 @@ fn test_veyl_trace_and_examples_and_std() {
         "examples/consensus.vyl",
         "examples/pendulum.vyl",
         "examples/escrow.vyl",
+        "examples/vault.vyl",
         "std/time.vyl",
         "std/math.vyl",
         "std/collections.vyl",
@@ -178,4 +179,64 @@ fn test_veyl_v02_test_runner_explain_and_fmt() {
     let formatted = veylc::format_source("// header comment\n\nstate X(t) : Int = 1\n").unwrap();
     assert!(formatted.starts_with("// header comment"));
     assert!(formatted.contains("state X(t) : Int = 1"));
+}
+
+#[test]
+fn test_veyl_v03_smt_verify_and_vyltrace_tamper() {
+    let root = repo_root();
+    let vault = root.join("examples/vault.vyl");
+
+    // 1. Symbolic SMT verification (human + json + smt2)
+    let verify_out = Command::new(veyl_bin())
+        .args(["check", "--verify", "--no-cache"])
+        .arg(&vault)
+        .output()
+        .unwrap();
+    assert!(verify_out.status.success());
+    let v_stdout = String::from_utf8_lossy(&verify_out.stdout);
+    assert!(v_stdout.contains("PROVED"));
+    assert!(v_stdout.contains("CONDITIONAL"));
+
+    let smt2_out = Command::new(veyl_bin())
+        .args(["check", "--emit-smt2"])
+        .arg(&vault)
+        .output()
+        .unwrap();
+    assert!(smt2_out.status.success());
+    assert!(String::from_utf8_lossy(&smt2_out.stdout).contains("(check-sat)"));
+
+    // 2. Portable .vyltrace export, replay, and tamper detection
+    let trace_path = std::env::temp_dir().join(format!("veyll_v03_test_{}.vyltrace", std::process::id()));
+    let _ = std::fs::remove_file(&trace_path);
+
+    let save_out = Command::new(veyl_bin())
+        .arg("run")
+        .arg(format!("--save-trace={}", trace_path.display()))
+        .arg(&vault)
+        .output()
+        .unwrap();
+    assert!(save_out.status.success());
+    assert!(trace_path.exists());
+
+    let replay_ok = Command::new(veyl_bin())
+        .args(["replay", "--verify"])
+        .arg(&trace_path)
+        .output()
+        .unwrap();
+    assert!(replay_ok.status.success());
+    assert!(String::from_utf8_lossy(&replay_ok.stdout).contains("MERKLE INTEGRITY VERIFIED"));
+
+    // Tamper with trace file and ensure replay --verify rejects it
+    let raw = std::fs::read_to_string(&trace_path).unwrap();
+    let tampered = raw.replacen("5000", "999999", 1);
+    std::fs::write(&trace_path, tampered).unwrap();
+
+    let replay_bad = Command::new(veyl_bin())
+        .args(["replay", "--verify"])
+        .arg(&trace_path)
+        .output()
+        .unwrap();
+    assert!(!replay_bad.status.success(), "tampered .vyltrace must fail verification");
+
+    let _ = std::fs::remove_file(&trace_path);
 }

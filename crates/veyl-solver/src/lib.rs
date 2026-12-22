@@ -1,4 +1,7 @@
-//! veyl-solver — Temporal constraint solver, invariant checker, branch pruning, and test runner (v0.2).
+//! veyl-solver — Temporal constraint solver, symbolic SMT prover, incremental cache, and test runner (v0.3).
+
+pub mod cache;
+pub mod smt;
 
 use std::collections::BTreeMap;
 use veyl_diag::{codes, Diagnostic};
@@ -1301,5 +1304,59 @@ test fail_case {
         assert_eq!(tests.len(), 2);
         assert!(tests[0].passed);
         assert!(!tests[1].passed);
+    }
+
+    #[test]
+    fn test_symbolic_smt_verification_and_cache() {
+        // 1. Unbounded monotonic state -> Proved
+        let mono_src = r#"
+state Tick(t) : Int = 0
+constraint Monotonic { forall t: Tick(t) >= 0 }
+branch step {
+  commit ~> Tick(t + 1) = Tick(t) + 1
+  revert ~> Tick(t + 1) = Tick(t)
+}
+"#;
+        let p1 = parse_file(FileId::new(0), mono_src);
+        let h1 = lower_module(p1.module).unwrap();
+        let rep1 = smt::verify_module(&h1, smt::SmtBackendKind::Builtin, false).unwrap();
+        assert!(matches!(rep1.proofs[0].status, smt::ProofStatus::Proved { .. }));
+        assert!(rep1.smt2_bundle.contains("(check-sat)"));
+
+        // 2. Parameterized subtraction -> Conditional with exact guard + counterexample
+        let ledger_src = r#"
+state Balance(t) : Int = 1000
+constraint NonNeg { forall t: Balance(t) >= 0 }
+branch settle(amount: Int) {
+  commit ~> Balance(t + 1) = Balance(t) - amount
+  revert ~> Balance(t + 1) = Balance(t)
+}
+"#;
+        let p2 = parse_file(FileId::new(0), ledger_src);
+        let h2 = lower_module(p2.module).unwrap();
+        let rep2 = smt::verify_module(&h2, smt::SmtBackendKind::Builtin, false).unwrap();
+        match &rep2.proofs[0].status {
+            smt::ProofStatus::Conditional { guard, counterexample } => {
+                assert!(guard.contains("amount <= Balance(t)"));
+                assert!(!counterexample.is_empty());
+            }
+            other => panic!("Expected Conditional, got {:?}", other),
+        }
+
+        // 3. Base case violation -> Refuted
+        let bad_src = r#"
+state Balance(t) : Int = -10
+constraint NonNeg { forall t: Balance(t) >= 0 }
+"#;
+        let p3 = parse_file(FileId::new(0), bad_src);
+        let h3 = lower_module(p3.module).unwrap();
+        let rep3 = smt::verify_module(&h3, smt::SmtBackendKind::Builtin, false).unwrap();
+        assert!(matches!(rep3.proofs[0].status, smt::ProofStatus::Refuted { tick: 0, .. }));
+
+        // 4. Incremental cache hit
+        let mut cache = cache::SolverCache::default();
+        let fp = cache::module_fingerprint(&h1);
+        cache.insert(fp.clone(), rep1.clone());
+        assert!(cache.get(&fp).is_some());
     }
 }

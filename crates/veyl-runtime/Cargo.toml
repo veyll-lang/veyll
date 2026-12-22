@@ -11,4 +11,5 @@ veyl-diag = { path = "../veyl-diag" }
 veyl-hir = { path = "../veyl-hir" }
 blake3 = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 hex = "0.4"

@@ -1,8 +1,8 @@
-//! Reversible state store with immutable snapshots indexed by (timeline_id, tick).
+//! Reversible state store backed by a persistent copy-on-write Merkle State Tree (v0.3).
 
-use std::collections::BTreeMap;
+use crate::merkle::{MerkleProof, MerkleTree};
 use serde::{Deserialize, Serialize};
-use crate::hash::compute_state_hash;
+use std::collections::BTreeMap;
 
 /// A deterministic cryptographic hash of a timeline's state at a given tick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -146,99 +146,80 @@ pub struct StateSnapshot {
     pub hash: StateHash,
 }
 
-/// Immutable state store indexed by (state_name, tick).
+/// Immutable state store indexed by tick, backed by persistent `MerkleTree` snapshots.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StateStore {
-    /// States indexed by name, then by tick
-    states: BTreeMap<String, BTreeMap<i64, StateValue>>,
-    /// Computed hashes for each tick
-    hashes: BTreeMap<i64, StateHash>,
+    ticks: BTreeMap<i64, MerkleTree>,
 }
 
 impl StateStore {
     pub fn new() -> Self {
         Self {
-            states: BTreeMap::new(),
-            hashes: BTreeMap::new(),
+            ticks: BTreeMap::new(),
         }
     }
 
-    /// Set a state value at a specific tick.
+    /// Set a state value at a specific tick via persistent O(log N) Merkle insertion.
     pub fn set_state(&mut self, name: &str, tick: i64, value: StateValue) {
-        self.states.entry(name.to_string()).or_default().insert(tick, value);
-        // Invalidate hash for this tick
-        self.hashes.remove(&tick);
+        let tree = self.ticks.get(&tick).cloned().unwrap_or_default();
+        self.ticks.insert(tick, tree.insert(name, value));
     }
 
     /// Get a state value at a specific tick.
     pub fn get_state(&self, name: &str, tick: i64) -> Option<StateValue> {
-        self.states.get(name)?.get(&tick).cloned()
+        self.ticks.get(&tick)?.get(name).cloned()
     }
 
     /// Get all state values at a specific tick.
     pub fn get_all_at_tick(&self, tick: i64) -> BTreeMap<String, StateValue> {
-        let mut result = BTreeMap::new();
-        for (name, ticks) in &self.states {
-            if let Some(value) = ticks.get(&tick) {
-                result.insert(name.clone(), value.clone());
-            }
-        }
-        result
+        self.ticks
+            .get(&tick)
+            .map(|t| t.entries())
+            .unwrap_or_default()
     }
 
     /// Get the maximum tick that has any state.
     pub fn max_tick(&self) -> i64 {
-        self.states.values()
-            .flat_map(|ticks| ticks.keys())
-            .max()
-            .copied()
-            .unwrap_or(0)
+        self.ticks.keys().max().copied().unwrap_or(0)
     }
 
     /// Get all ticks that have state values.
     pub fn all_ticks(&self) -> Vec<i64> {
-        let mut ticks: Vec<i64> = self.states.values()
-            .flat_map(|ticks| ticks.keys())
-            .cloned()
-            .collect();
-        ticks.sort();
-        ticks.dedup();
-        ticks
+        self.ticks.keys().copied().collect()
     }
 
-    /// Compute the deterministic hash for a specific tick.
+    /// Compute/return the deterministic Merkle root hash for a specific tick in O(1).
     pub fn compute_hash(&mut self, tick: i64) -> StateHash {
-        if let Some(hash) = self.hashes.get(&tick) {
-            return *hash;
-        }
-
-        let values = self.get_all_at_tick(tick);
-        let hash = compute_state_hash(&values);
-        self.hashes.insert(tick, hash);
-        hash
+        self.get_hash(tick)
     }
 
-    /// Get the hash for a specific tick.
+    /// Get the Merkle root hash for a specific tick in O(1).
     pub fn get_hash(&self, tick: i64) -> StateHash {
-        self.hashes.get(&tick).copied().unwrap_or_else(|| StateHash([0; 32]))
+        self.ticks
+            .get(&tick)
+            .map(|t| t.root_hash())
+            .unwrap_or(StateHash([0; 32]))
+    }
+
+    /// Generate a Merkle inclusion proof for `name` at `tick`.
+    pub fn prove_state(&self, name: &str, tick: i64) -> Option<MerkleProof> {
+        self.ticks.get(&tick)?.prove(name)
     }
 
     /// Get a snapshot at a specific tick.
     pub fn snapshot(&mut self, tick: i64) -> StateSnapshot {
         let values = self.get_all_at_tick(tick);
-        let hash = self.compute_hash(tick);
+        let hash = self.get_hash(tick);
         StateSnapshot { tick, values, hash }
     }
 
-    /// Step forward: create a new tick with copied values from previous tick.
+    /// Step forward in O(1) via structural sharing of the `MerkleTree`.
     pub fn step_forward(&mut self, from_tick: i64, to_tick: i64) {
-        let prev_values = self.get_all_at_tick(from_tick);
-        for (name, value) in prev_values {
-            self.set_state(&name, to_tick, value);
-        }
+        let tree = self.ticks.get(&from_tick).cloned().unwrap_or_default();
+        self.ticks.insert(to_tick, tree);
     }
 
-    /// Step backward: get values from a previous tick (reversible).
+    /// Step backward: get values from a previous tick (O(1) lookup).
     pub fn step_backward(&self, tick: i64) -> BTreeMap<String, StateValue> {
         self.get_all_at_tick(tick)
     }
@@ -248,8 +229,12 @@ impl StateStore {
         let from_vals = self.get_all_at_tick(from_tick);
         let to_vals = self.get_all_at_tick(to_tick);
         let mut names = std::collections::BTreeSet::new();
-        for k in from_vals.keys() { names.insert(k.clone()); }
-        for k in to_vals.keys() { names.insert(k.clone()); }
+        for k in from_vals.keys() {
+            names.insert(k.clone());
+        }
+        for k in to_vals.keys() {
+            names.insert(k.clone());
+        }
 
         let mut diffs = Vec::new();
         for name in names {
@@ -262,27 +247,24 @@ impl StateStore {
         diffs
     }
 
-    /// Truncate all state and hash history strictly after `tick`.
+    /// Truncate all state history strictly after `tick`.
     pub fn truncate_after(&mut self, tick: i64) {
-        for ticks in self.states.values_mut() {
-            ticks.retain(|&t, _| t <= tick);
-        }
-        self.hashes.retain(|&t, _| t <= tick);
+        self.ticks.retain(|&t, _| t <= tick);
     }
 
     /// Check if a tick exists.
     pub fn has_tick(&self, tick: i64) -> bool {
-        self.states.values().any(|ticks| ticks.contains_key(&tick))
+        self.ticks.contains_key(&tick)
     }
 
-    /// Get the number of states.
+    /// Get the number of distinct state keys at the latest tick.
     pub fn state_count(&self) -> usize {
-        self.states.len()
+        self.get_all_at_tick(self.max_tick()).len()
     }
 
-    /// Get all state names.
+    /// Get all state names at the latest tick.
     pub fn state_names(&self) -> Vec<String> {
-        self.states.keys().cloned().collect()
+        self.get_all_at_tick(self.max_tick()).keys().cloned().collect()
     }
 }
 

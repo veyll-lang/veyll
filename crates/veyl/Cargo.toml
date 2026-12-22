@@ -9,6 +9,7 @@ description = "Veyll developer CLI (new, check, run, trace, replay, fmt)"
 [dependencies]
 veylc = { path = "../veylc" }
 veyl-syntax = { path = "../veyl-syntax" }
+veyl-solver = { path = "../veyl-solver" }
 veyl-diag = { path = "../veyl-diag" }
 clap = { workspace = true }
 anyhow = { workspace = true }
