@@ -3,12 +3,14 @@
 use std::io::Write;
 use std::path::Path;
 use termcolor::{Color, ColorChoice, ColorSpec, StandardStream, WriteColor};
+use veyl_codegen::{compile_to_bytecode, compile_to_wasm, emit_c99};
 use veyl_diag::render::{render_summary, render_timeline_status};
 use veyl_diag::{codes, Diagnostic, StatusMarker};
 use veyl_hir::{
     module_loader::load_project_module, BranchKind, HirBinaryOp, HirExpr, HirLiteral, HirModule,
     HirTemporalIndex, HirUnaryOp, Quantifier,
 };
+use veyl_mir::{lower_hir_to_mir, optimize_mir, MirOptimizationStats};
 use veyl_runtime::{
     trace_format::{TraceBranchEvent, TraceConverged, TracePruned, TraceTick, TraceTimeline},
     Timeline, TimelineId, TimelineVM, VylTrace,
@@ -59,6 +61,141 @@ pub fn emit_smt2(path: &Path) -> Result<String, Vec<Diagnostic>> {
     Ok(SmtLib2Encoder::encode_module(&hir))
 }
 
+/// Emit MIR (optionally optimized with SMT constraint elision) as JSON.
+pub fn emit_mir(path: &Path, optimize: bool) -> Result<String, Vec<Diagnostic>> {
+    let hir = compile_file(path)?;
+    let mut mir = lower_hir_to_mir(&hir);
+    if optimize {
+        let rep = verify_module(&hir, SmtBackendKind::Auto, true).ok();
+        let _ = optimize_mir(&mut mir, rep.as_ref());
+    }
+    serde_json::to_string_pretty(&mir)
+        .map_err(|e| vec![Diagnostic::error(format!("Failed to serialize MIR: {}", e), Span::default())])
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuildTarget {
+    Bytecode,
+    Wasm32,
+    Native,
+}
+
+impl BuildTarget {
+    pub fn from_str_opt(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "bytecode" | "vylc" => Some(Self::Bytecode),
+            "wasm" | "wasm32" => Some(Self::Wasm32),
+            "native" | "c99" => Some(Self::Native),
+            _ => None,
+        }
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            BuildTarget::Bytecode => "bytecode (.vylc)",
+            BuildTarget::Wasm32 => "wasm32 (.wasm)",
+            BuildTarget::Native => "native (C99)",
+        }
+    }
+}
+
+pub struct BuildArtifact {
+    pub target: BuildTarget,
+    pub out_path: std::path::PathBuf,
+    pub bytes_written: usize,
+    pub opt_stats: MirOptimizationStats,
+}
+
+/// Build a `.vyl` file to bytecode (`.vylc`), WebAssembly (`.wasm`), or native C99 (`.c`).
+pub fn build_file(
+    path: &Path,
+    target: BuildTarget,
+    release: bool,
+    out: Option<&Path>,
+) -> Result<BuildArtifact, Vec<Diagnostic>> {
+    let hir = compile_file(path)?;
+    let mut mir = lower_hir_to_mir(&hir);
+    let opt_stats = if release {
+        let rep = verify_module(&hir, SmtBackendKind::Auto, true).ok();
+        optimize_mir(&mut mir, rep.as_ref())
+    } else {
+        MirOptimizationStats::default()
+    };
+
+    let default_ext = match target {
+        BuildTarget::Bytecode => "vylc",
+        BuildTarget::Wasm32 => "wasm",
+        BuildTarget::Native => "c",
+    };
+    let out_path = out
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| path.with_extension(default_ext));
+
+    let bytes: Vec<u8> = match target {
+        BuildTarget::Bytecode => {
+            let bc = compile_to_bytecode(&mir);
+            bc.to_json()
+                .map_err(|e| vec![Diagnostic::error(e, Span::default())])?
+                .into_bytes()
+        }
+        BuildTarget::Wasm32 => compile_to_wasm(&mir),
+        BuildTarget::Native => emit_c99(&mir).into_bytes(),
+    };
+
+    let bytes_written = bytes.len();
+    std::fs::write(&out_path, &bytes).map_err(|e| {
+        vec![Diagnostic::error(
+            format!("Failed to write artifact '{}': {}", out_path.display(), e),
+            Span::default(),
+        )]
+    })?;
+
+    Ok(BuildArtifact {
+        target,
+        out_path,
+        bytes_written,
+        opt_stats,
+    })
+}
+
+pub struct BenchReport {
+    pub file_path: String,
+    pub iterations: usize,
+    pub total_us: u128,
+    pub avg_us: u128,
+    pub timelines_per_sec: f64,
+    pub timelines_per_run: usize,
+}
+
+/// Benchmark compilation + MIR lowering + constraint solving over `iterations`.
+pub fn bench_file(path: &Path, iterations: usize) -> Result<BenchReport, Vec<Diagnostic>> {
+    let iters = iterations.max(1);
+    let start = std::time::Instant::now();
+    let mut timelines_per_run = 0usize;
+    for _ in 0..iters {
+        let hir = compile_file(path)?;
+        let _mir = lower_hir_to_mir(&hir);
+        let res = solve_module(&hir)?;
+        timelines_per_run = res.timelines.len() + res.pruned.len();
+    }
+    let total_us = start.elapsed().as_micros();
+    let avg_us = total_us / (iters as u128);
+    let secs = (total_us as f64) / 1_000_000.0;
+    let timelines_per_sec = if secs > 0.0 {
+        ((iters * timelines_per_run) as f64) / secs
+    } else {
+        0.0
+    };
+    Ok(BenchReport {
+        file_path: path.display().to_string(),
+        iterations: iters,
+        total_us,
+        avg_us,
+        timelines_per_sec,
+        timelines_per_run,
+    })
+}
+
 /// Result of symbolic SMT verification.
 pub struct VerifyResult {
     pub file_path: String,
@@ -75,7 +212,7 @@ impl VerifyResult {
         let mut stdout = StandardStream::stdout(ColorChoice::Always);
         writeln!(
             stdout,
-            "\n  VEYLL 0.3.0 · symbolic SMT verifier (backend: {}, cache: {})\n",
+            "\n  VEYLL 0.4.0 · symbolic SMT verifier (backend: {}, cache: {})\n",
             self.report.backend_used,
             if self.report.cache_hit { "hit" } else { "miss" }
         )?;
@@ -264,7 +401,7 @@ impl TraceReplayResult {
         let mut stdout = StandardStream::stdout(ColorChoice::Always);
         writeln!(
             stdout,
-            "\n  VEYLL 0.3.0 · portable .vyltrace replay ({})\n",
+            "\n  VEYLL 0.4.0 · portable .vyltrace replay ({})\n",
             self.trace.source_file
         )?;
         if let Some(n) = self.verified_ticks {
@@ -352,7 +489,7 @@ impl CheckResult {
     fn render_human(&self) -> std::io::Result<()> {
         let mut stdout = StandardStream::stdout(ColorChoice::Always);
 
-        writeln!(stdout, "\n  VEYLL 0.3.0 · temporal constraint verifier\n")?;
+        writeln!(stdout, "\n  VEYLL 0.4.0 · temporal constraint verifier\n")?;
 
         let constraint_summary = if self.hir.constraints.is_empty() {
             "no constraints".to_string()
@@ -516,9 +653,9 @@ impl RunResult {
         let mut stdout = StandardStream::stdout(ColorChoice::Always);
 
         if let Some(tick) = self.replayed_tick {
-            writeln!(stdout, "\n  VEYLL 0.3.0 · deterministic replay (at t={:02})\n", tick)?;
+            writeln!(stdout, "\n  VEYLL 0.4.0 · deterministic replay (at t={:02})\n", tick)?;
         } else {
-            writeln!(stdout, "\n  VEYLL 0.3.0 · deterministic execution\n")?;
+            writeln!(stdout, "\n  VEYLL 0.4.0 · deterministic execution\n")?;
         }
 
         let total = self.timelines.len();
@@ -565,7 +702,7 @@ impl TraceResult {
         spec.set_fg(Some(Color::Magenta));
         spec.set_bold(true);
         stdout.set_color(&spec)?;
-        writeln!(stdout, "\n  VEYLL 0.3.0 · temporal trace")?;
+        writeln!(stdout, "\n  VEYLL 0.4.0 · temporal trace")?;
         stdout.reset()?;
         writeln!(stdout)?;
 

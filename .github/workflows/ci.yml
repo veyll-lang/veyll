@@ -30,6 +30,9 @@ jobs:
       - run: cargo run --bin veyl -- check --verify examples/vault.vyl
       - run: cargo run --bin veyl -- test examples/escrow.vyl
       - run: cargo run --bin veyl -- test examples/vault.vyl
+      - run: cargo run --bin veyl -- build --release examples/vault.vyl
+      - run: cargo run --bin veyl -- build --target=wasm32 examples/vault.vyl
+      - run: cargo run --bin veyl -- bench --iterations=5 examples/vault.vyl
       - name: Verify cross-run determinism
         shell: bash
         run: |

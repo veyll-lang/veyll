@@ -7,11 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased] — `0.4.0`
+## [Unreleased] — `0.5.0`
 
 ### Planned
-- `veyl-mir` mid-level IR with temporal SSA and static constraint elision
-- Bytecode VM, native AOT (`veyl build --release`), and WebAssembly (`--target=wasm32`) backends
+- `veyl-lsp` Language Server & `vscode` extension (diagnostics, hover, goto-definition, inlay hints)
+- `trace` interactive debugger & `loom` package manager (`veyl add`, `veyl publish`, `veyl.lock`)
+- Default `std::io`, `std::sync`, `std::json` temporal modules
+
+---
+
+## [0.4.0] — 2026-12-23
+
+Mid-level IR (`veyl-mir`), optimization passes, bytecode/WebAssembly/C99 native backends (`veyl-codegen`), `veyl build`, `veyl bench`, and expanded `std/` modules.
+
+### Added
+- **Mid-Level IR & Optimizer (`veyl-mir`):**
+  - `MirModule` lowering from HIR (`veylc emit-mir [--optimize]`).
+  - Constant folding, static constraint elision (removing runtime checks for SMT-`Proved` constraints), and dead-branch elimination.
+- **Compilation Backends (`veyl-codegen`):**
+  - **Bytecode (`.vylc`) & `BytecodeVM`:** stack-based opcode compiler and deterministic VM (`VYL0` format).
+  - **WebAssembly (`.wasm`):** pure-Rust `wasm32` LEB128 binary emitter exporting state count and initializers.
+  - **Native C99 (`.c`):** standalone C99 state-machine emitter (`veyl build --target=native`).
+- **Developer CLI (`veyl`, `veylc`):**
+  - `veyl build [--target bytecode|wasm32|native] [--release] [-o PATH] <file.vyl>`
+  - `veyl bench [--iterations N] <file.vyl>`
+- **Default Standard Library (`std/`):**
+  - Added `std/core.vyl`, `std/hash.vyl`, and expanded `std/math.vyl`.
 
 ---
 

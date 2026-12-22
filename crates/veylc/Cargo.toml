@@ -12,6 +12,8 @@ veyl-hir = { path = "../veyl-hir" }
 veyl-solver = { path = "../veyl-solver" }
 veyl-runtime = { path = "../veyl-runtime" }
 veyl-diag = { path = "../veyl-diag" }
+veyl-mir = { path = "../veyl-mir" }
+veyl-codegen = { path = "../veyl-codegen" }
 clap = { workspace = true }
 thiserror = { workspace = true }
 anyhow = { workspace = true }

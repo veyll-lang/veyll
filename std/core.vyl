@@ -1,0 +1,12 @@
+// Veyll std::core — Foundational constants and predicates
+
+pub const VEYLL_MAJOR : Int = 0
+pub const VEYLL_MINOR : Int = 4
+
+pub fn id_int(x: Int) : Int {
+  return x
+}
+
+pub fn is_positive(x: Int) : Bool {
+  return x > 0
+}

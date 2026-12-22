@@ -26,7 +26,7 @@ fn test_veyl_check_ledger_human_and_json() {
         .expect("run veyl check");
     assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("VEYLL 0.3.0"));
+    assert!(stdout.contains("VEYLL 0.4.0"));
     assert!(stdout.contains("● VERIFIED"));
     assert!(stdout.contains("✕ PRUNED"));
     assert!(stdout.contains("▲ CONVERGED"));
@@ -96,6 +96,8 @@ fn test_veyl_trace_and_examples_and_std() {
         "examples/pendulum.vyl",
         "examples/escrow.vyl",
         "examples/vault.vyl",
+        "std/core.vyl",
+        "std/hash.vyl",
         "std/time.vyl",
         "std/math.vyl",
         "std/collections.vyl",
@@ -239,4 +241,62 @@ fn test_veyl_v03_smt_verify_and_vyltrace_tamper() {
     assert!(!replay_bad.status.success(), "tampered .vyltrace must fail verification");
 
     let _ = std::fs::remove_file(&trace_path);
+}
+
+#[test]
+fn test_veyl_v04_build_bytecode_wasm_native_and_bench() {
+    let root = repo_root();
+    let vault = root.join("examples/vault.vyl");
+    let pid = std::process::id();
+
+    let bc_path = std::env::temp_dir().join(format!("veyll_v04_{}.vylc", pid));
+    let wasm_path = std::env::temp_dir().join(format!("veyll_v04_{}.wasm", pid));
+    let c_path = std::env::temp_dir().join(format!("veyll_v04_{}.c", pid));
+
+    // 1. Bytecode (.vylc) release build
+    let bc_out = Command::new(veyl_bin())
+        .args(["build", "--target", "bytecode", "--release", "-o"])
+        .arg(&bc_path)
+        .arg(&vault)
+        .output()
+        .unwrap();
+    assert!(bc_out.status.success(), "{}", String::from_utf8_lossy(&bc_out.stderr));
+    let bc_raw = std::fs::read_to_string(&bc_path).unwrap();
+    assert!(bc_raw.contains("VYL0"));
+
+    // 2. WebAssembly (.wasm) build
+    let wasm_out = Command::new(veyl_bin())
+        .args(["build", "--target", "wasm32", "-o"])
+        .arg(&wasm_path)
+        .arg(&vault)
+        .output()
+        .unwrap();
+    assert!(wasm_out.status.success());
+    let wasm_bytes = std::fs::read(&wasm_path).unwrap();
+    assert_eq!(&wasm_bytes[0..4], b"\0asm");
+    assert_eq!(&wasm_bytes[4..8], &[1, 0, 0, 0]);
+
+    // 3. Native C99 build
+    let c_out = Command::new(veyl_bin())
+        .args(["build", "--target", "native", "-o"])
+        .arg(&c_path)
+        .arg(&vault)
+        .output()
+        .unwrap();
+    assert!(c_out.status.success());
+    let c_src = std::fs::read_to_string(&c_path).unwrap();
+    assert!(c_src.contains("int main(void)"));
+
+    // 4. Benchmark command
+    let bench_out = Command::new(veyl_bin())
+        .args(["bench", "--iterations", "5"])
+        .arg(&vault)
+        .output()
+        .unwrap();
+    assert!(bench_out.status.success());
+    assert!(String::from_utf8_lossy(&bench_out.stdout).contains("timelines/sec"));
+
+    let _ = std::fs::remove_file(&bc_path);
+    let _ = std::fs::remove_file(&wasm_path);
+    let _ = std::fs::remove_file(&c_path);
 }

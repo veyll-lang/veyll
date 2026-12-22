@@ -5,9 +5,12 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use veyl_diag::DiagnosticEmitter;
 use veyl_solver::smt::SmtBackendKind;
-use veylc::{check_file, compile_file, emit_ir, emit_smt2, test_file, verify_file};
+use veylc::{
+    build_file, check_file, compile_file, emit_ir, emit_mir, emit_smt2, test_file, verify_file,
+    BuildTarget,
+};
 
-const VERSION: &str = "0.3.0";
+const VERSION: &str = "0.4.0";
 
 #[derive(Parser)]
 #[command(name = "veylc", version = VERSION, about = "Veyll compiler (check, solve, compile, emit-ir)")]
@@ -39,6 +42,22 @@ enum Commands {
     /// Emit lowered HIR as JSON
     EmitIr {
         file: PathBuf,
+    },
+    /// Emit MIR as JSON (with optional release optimizations)
+    EmitMir {
+        file: PathBuf,
+        #[arg(long)]
+        optimize: bool,
+    },
+    /// Build a .vyl file to bytecode (.vylc), wasm32 (.wasm), or native C99 (.c)
+    Build {
+        file: PathBuf,
+        #[arg(long, default_value = "bytecode")]
+        target: String,
+        #[arg(long)]
+        release: bool,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
     },
     /// Run `test` blocks inside a .vyl file
     Test {
@@ -101,6 +120,32 @@ fn main() -> Result<()> {
             Ok(ir) => println!("{}", ir),
             Err(errs) => print_errors_and_exit(&file, errs),
         },
+        Commands::EmitMir { file, optimize } => match emit_mir(&file, optimize) {
+            Ok(mir) => println!("{}", mir),
+            Err(errs) => print_errors_and_exit(&file, errs),
+        },
+        Commands::Build {
+            file,
+            target,
+            release,
+            out,
+        } => {
+            let bt = BuildTarget::from_str_opt(&target).unwrap_or(BuildTarget::Bytecode);
+            match build_file(&file, bt, release, out.as_deref()) {
+                Ok(art) => {
+                    println!(
+                        "veylc: built {} -> {} ({} bytes, folded={}, elided={}, pruned={})",
+                        art.target.label(),
+                        art.out_path.display(),
+                        art.bytes_written,
+                        art.opt_stats.constants_folded,
+                        art.opt_stats.constraints_elided,
+                        art.opt_stats.dead_branches_pruned
+                    );
+                }
+                Err(errs) => print_errors_and_exit(&file, errs),
+            }
+        }
         Commands::Test { file } => match test_file(&file) {
             Ok(outcomes) => {
                 let mut failed = 0usize;

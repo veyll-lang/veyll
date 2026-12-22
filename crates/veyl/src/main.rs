@@ -7,11 +7,11 @@ use veyl_diag::{explain_code, DiagnosticEmitter, StatusMarker};
 use veyl_solver::smt::SmtBackendKind;
 use veyl_syntax::span::FileId;
 use veylc::{
-    check_file, emit_smt2, format_source, replay_trace_file, run_file, save_trace_file,
-    test_file, trace_file, verify_file,
+    bench_file, build_file, check_file, emit_smt2, format_source, replay_trace_file, run_file,
+    save_trace_file, test_file, trace_file, verify_file, BuildTarget,
 };
 
-const VERSION: &str = "0.3.0";
+const VERSION: &str = "0.4.0";
 
 #[derive(Parser)]
 #[command(name = "veyl", version = VERSION, about = "Veyll — Beyond linear execution.", long_about = None)]
@@ -101,6 +101,28 @@ enum Commands {
         /// Error code (e.g. E001..E012)
         code: String,
     },
+    /// Compile a .vyl file to bytecode (.vylc), WebAssembly (.wasm), or native C99 (.c)
+    Build {
+        /// Input .vyl file
+        file: PathBuf,
+        /// Target backend (`bytecode`, `wasm32`, `native`)
+        #[arg(long, default_value = "bytecode")]
+        target: String,
+        /// Enable release optimizations (SMT constraint elision, constant folding, dead-branch pruning)
+        #[arg(long)]
+        release: bool,
+        /// Output artifact path
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// Benchmark compilation, MIR lowering, and constraint solving
+    Bench {
+        /// Input .vyl file
+        file: PathBuf,
+        /// Number of benchmark iterations
+        #[arg(long, default_value = "10")]
+        iterations: usize,
+    },
 }
 
 fn main() -> Result<()> {
@@ -132,6 +154,13 @@ fn main() -> Result<()> {
         Commands::Fmt { path, check } => cmd_fmt(path, check),
         Commands::Test { path } => cmd_test(path),
         Commands::Explain { code } => cmd_explain(code),
+        Commands::Build {
+            file,
+            target,
+            release,
+            out,
+        } => cmd_build(file, target, release, out),
+        Commands::Bench { file, iterations } => cmd_bench(file, iterations),
     }
 }
 
@@ -368,6 +397,58 @@ fn cmd_explain(code: String) -> Result<()> {
     } else {
         eprintln!("Unknown diagnostic code '{}'. Valid codes: E001..E012.", code);
         std::process::exit(1);
+    }
+}
+
+fn cmd_build(
+    file: PathBuf,
+    target: String,
+    release: bool,
+    out: Option<PathBuf>,
+) -> Result<()> {
+    let bt = BuildTarget::from_str_opt(&target).ok_or_else(|| {
+        anyhow::anyhow!("Invalid --target '{}': expected bytecode, wasm32, or native", target)
+    })?;
+    match build_file(&file, bt, release, out.as_deref()) {
+        Ok(art) => {
+            println!(
+                "\n  VEYLL 0.4.0 · build ({})\n\n  {} Wrote {} ({} bytes)",
+                art.target.label(),
+                StatusMarker::Satisfied.as_str(),
+                art.out_path.display(),
+                art.bytes_written
+            );
+            if release {
+                println!(
+                    "  {} MIR optimizations: {} folded · {} constraints elided · {} dead branches pruned\n",
+                    StatusMarker::Branched.as_str(),
+                    art.opt_stats.constants_folded,
+                    art.opt_stats.constraints_elided,
+                    art.opt_stats.dead_branches_pruned
+                );
+            } else {
+                println!();
+            }
+            Ok(())
+        }
+        Err(errors) => print_errors_and_exit(&file, errors),
+    }
+}
+
+fn cmd_bench(file: PathBuf, iterations: usize) -> Result<()> {
+    match bench_file(&file, iterations) {
+        Ok(rep) => {
+            println!(
+                "\n  VEYLL 0.4.0 · benchmark ({})\n\n  {} {} iterations · avg {} µs/run · {:.0} timelines/sec\n",
+                rep.file_path,
+                StatusMarker::Satisfied.as_str(),
+                rep.iterations,
+                rep.avg_us,
+                rep.timelines_per_sec
+            );
+            Ok(())
+        }
+        Err(errors) => print_errors_and_exit(&file, errors),
     }
 }
 
