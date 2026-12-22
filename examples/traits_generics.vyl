@@ -1,0 +1,49 @@
+/// Veyll v0.5 — Traits, Generics, Method Calls & Doc Comments Example
+
+/// A reversible account entry.
+pub struct Entry {
+  label: String,
+  amount: Int,
+}
+
+/// Trait for summarizing temporal values.
+pub trait Summarize {
+  fn value(self) : Int
+}
+
+impl Summarize for Entry {
+  fn value(self) : Int {
+    return self.amount
+  }
+}
+
+/// Generic equality check constrained by `Eq`.
+pub fn same<T: Eq>(a: T, b: T) : Bool {
+  return a == b
+}
+
+/// Total account balance across discrete logical time.
+state AccountBalance(t) : Int = 1000
+
+invariant NonNegativeAccount {
+  forall t: AccountBalance(t) >= 0
+}
+
+/// Apply an entry's amount to AccountBalance.
+branch apply_entry(delta: Int) {
+  commit ~> AccountBalance(t + 1) = AccountBalance(t) + delta
+  revert ~> AccountBalance(t + 1) = AccountBalance(t)
+}
+
+fn main() {
+  let e = Entry { label: "deposit", amount: 250 }
+  apply_entry(e.value())
+}
+
+test trait_and_generic_check {
+  let e = Entry { label: "bonus", amount: 100 }
+  assert e.value() == 100
+  assert same(e.value(), 100)
+  apply_entry(e.value())
+  assert AccountBalance(1) >= 1000
+}

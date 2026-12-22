@@ -1,6 +1,7 @@
 //! veyl-syntax — Lexer, AST, and recursive-descent parser for .vyl files
 
 pub mod ast;
+pub mod fmt;
 pub mod lexer;
 pub mod parser;
 pub mod span;
@@ -167,5 +168,42 @@ test basic_check {
         let res = parse_file(FileId::new(0), src);
         assert!(res.errors.is_empty(), "v0.2 parse errors: {:?}", res.errors);
         assert_eq!(res.module.items.len(), 9);
+    }
+
+    #[test]
+    fn test_parse_v05_traits_impls_docs_and_lossless_fmt() {
+        let src = r#"/// A reversible ledger entry.
+pub struct Entry {
+  amount: Int,
+}
+
+/// Summary trait for entries.
+pub trait Summarize {
+  fn value(self) : Int
+}
+
+impl Summarize for Entry {
+  fn value(self) : Int {
+    return self.amount
+  }
+}
+
+fn same<T: Eq + Ord>(a: T, b: T) : Bool {
+  return a == b
+}
+
+test method_syntax {
+  let e = Entry { amount: 42 }
+  assert e.value() == 42
+}
+"#;
+        let res = parse_file(FileId::new(0), src);
+        assert!(res.errors.is_empty(), "v0.5 parse errors: {:?}", res.errors);
+        assert_eq!(res.module.items.len(), 5);
+
+        let formatted1 = fmt::format_vyl_lossless(src).unwrap();
+        let formatted2 = fmt::format_vyl_lossless(&formatted1).unwrap();
+        assert_eq!(formatted1, formatted2, "formatter must be idempotent");
+        assert!(formatted1.contains("/// A reversible ledger entry."));
     }
 }

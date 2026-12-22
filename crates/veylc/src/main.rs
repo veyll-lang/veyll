@@ -6,11 +6,11 @@ use std::path::PathBuf;
 use veyl_diag::DiagnosticEmitter;
 use veyl_solver::smt::SmtBackendKind;
 use veylc::{
-    build_file, check_file, compile_file, emit_ir, emit_mir, emit_smt2, test_file, verify_file,
-    BuildTarget,
+    build_file, check_file, compile_file, doc_file, emit_ir, emit_mir, emit_smt2, test_file,
+    verify_file, BuildTarget, DocFormat,
 };
 
-const VERSION: &str = "0.4.0";
+const VERSION: &str = "0.5.0";
 
 #[derive(Parser)]
 #[command(name = "veylc", version = VERSION, about = "Veyll compiler (check, solve, compile, emit-ir)")]
@@ -36,6 +36,14 @@ enum Commands {
     /// Compile a .vyl file and emit a JSON artifact
     Compile {
         file: PathBuf,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// Generate Markdown or HTML documentation from `///` doc comments
+    Doc {
+        file: PathBuf,
+        #[arg(long, default_value = "md")]
+        format: String,
         #[arg(short, long)]
         out: Option<PathBuf>,
     },
@@ -143,6 +151,13 @@ fn main() -> Result<()> {
                         art.opt_stats.dead_branches_pruned
                     );
                 }
+                Err(errs) => print_errors_and_exit(&file, errs),
+            }
+        }
+        Commands::Doc { file, format, out } => {
+            let fmt = DocFormat::from_str_opt(&format).unwrap_or(DocFormat::Markdown);
+            match doc_file(&file, fmt, out.as_deref()) {
+                Ok(out_path) => println!("veylc: wrote docs -> {}", out_path.display()),
                 Err(errs) => print_errors_and_exit(&file, errs),
             }
         }

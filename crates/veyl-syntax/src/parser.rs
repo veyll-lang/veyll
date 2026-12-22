@@ -52,6 +52,12 @@ impl Parser {
     }
 
     fn parse_item(&mut self) -> Result<Item, Diagnostic> {
+        let mut doc = Vec::new();
+        while let Token::DocComment(line) = self.current_token().clone() {
+            doc.push(line);
+            self.advance();
+        }
+
         let is_pub = if matches!(self.current_token(), Token::Pub) {
             self.advance();
             true
@@ -62,13 +68,15 @@ impl Parser {
         match self.current_token() {
             Token::Mod => self.parse_mod_decl(is_pub).map(Item::Mod),
             Token::Use => self.parse_use_decl(is_pub).map(Item::Use),
-            Token::State => self.parse_state_decl(is_pub).map(Item::State),
-            Token::Const => self.parse_const_decl(is_pub).map(Item::Const),
-            Token::Struct => self.parse_struct_decl(is_pub).map(Item::Struct),
-            Token::Enum => self.parse_enum_decl(is_pub).map(Item::Enum),
-            Token::Constraint | Token::Invariant => self.parse_constraint_decl().map(Item::Constraint),
-            Token::Branch => self.parse_branch_decl(is_pub).map(Item::Branch),
-            Token::Fn => self.parse_function_decl(is_pub).map(Item::Function),
+            Token::State => self.parse_state_decl(is_pub, doc).map(Item::State),
+            Token::Const => self.parse_const_decl(is_pub, doc).map(Item::Const),
+            Token::Struct => self.parse_struct_decl(is_pub, doc).map(Item::Struct),
+            Token::Enum => self.parse_enum_decl(is_pub, doc).map(Item::Enum),
+            Token::Trait => self.parse_trait_decl(is_pub, doc).map(Item::Trait),
+            Token::Impl => self.parse_impl_decl(doc).map(Item::Impl),
+            Token::Constraint | Token::Invariant => self.parse_constraint_decl(doc).map(Item::Constraint),
+            Token::Branch => self.parse_branch_decl(is_pub, doc).map(Item::Branch),
+            Token::Fn => self.parse_function_decl(is_pub, doc).map(Item::Function),
             Token::Test => self.parse_test_decl().map(Item::Test),
             Token::Let => self.parse_let_stmt().map(Item::Let),
             _ => Err(self.error(format!("Unexpected token: {}", self.current_token()))),
@@ -118,13 +126,25 @@ impl Parser {
         })
     }
 
-    fn parse_type_params(&mut self) -> Result<Vec<Ident>, Diagnostic> {
+    fn parse_type_params(&mut self) -> Result<Vec<TypeParam>, Diagnostic> {
         let mut params = Vec::new();
         if matches!(self.current_token(), Token::Lt) {
             self.advance();
             if !matches!(self.current_token(), Token::Gt) {
                 loop {
-                    params.push(self.consume_ident("Expected type parameter")?);
+                    let name = self.consume_ident("Expected type parameter")?;
+                    let mut bounds = Vec::new();
+                    if matches!(self.current_token(), Token::Colon) {
+                        self.advance();
+                        loop {
+                            bounds.push(self.consume_ident("Expected trait bound")?);
+                            if !matches!(self.current_token(), Token::Plus) {
+                                break;
+                            }
+                            self.advance();
+                        }
+                    }
+                    params.push(TypeParam { name, bounds });
                     if !matches!(self.current_token(), Token::Comma) {
                         break;
                     }
@@ -136,7 +156,7 @@ impl Parser {
         Ok(params)
     }
 
-    fn parse_struct_decl(&mut self, is_pub: bool) -> Result<StructDecl, Diagnostic> {
+    fn parse_struct_decl(&mut self, is_pub: bool, doc: Vec<String>) -> Result<StructDecl, Diagnostic> {
         let start_span = self.current_span();
         self.consume(Token::Struct, "Expected 'struct'")?;
         let name = self.consume_ident("Expected struct name")?;
@@ -165,6 +185,7 @@ impl Parser {
         let end_span = self.previous_span();
         Ok(StructDecl {
             is_pub,
+            doc,
             name,
             type_params,
             fields,
@@ -172,7 +193,7 @@ impl Parser {
         })
     }
 
-    fn parse_enum_decl(&mut self, is_pub: bool) -> Result<EnumDecl, Diagnostic> {
+    fn parse_enum_decl(&mut self, is_pub: bool, doc: Vec<String>) -> Result<EnumDecl, Diagnostic> {
         let start_span = self.current_span();
         self.consume(Token::Enum, "Expected 'enum'")?;
         let name = self.consume_ident("Expected enum name")?;
@@ -213,6 +234,7 @@ impl Parser {
         let end_span = self.previous_span();
         Ok(EnumDecl {
             is_pub,
+            doc,
             name,
             type_params,
             variants,
@@ -220,7 +242,79 @@ impl Parser {
         })
     }
 
-    fn parse_const_decl(&mut self, is_pub: bool) -> Result<ConstDecl, Diagnostic> {
+    fn parse_trait_decl(&mut self, is_pub: bool, doc: Vec<String>) -> Result<TraitDecl, Diagnostic> {
+        let start_span = self.current_span();
+        self.consume(Token::Trait, "Expected 'trait'")?;
+        let name = self.consume_ident("Expected trait name")?;
+        self.consume(Token::LBrace, "Expected '{'")?;
+        let mut methods = Vec::new();
+        while !matches!(self.current_token(), Token::RBrace) && !self.is_at_end() {
+            let m_start = self.current_span();
+            self.consume(Token::Fn, "Expected 'fn' in trait")?;
+            let m_name = self.consume_ident("Expected method name")?;
+            let params = self.parse_fn_params()?;
+            let return_type = if matches!(self.current_token(), Token::Colon) {
+                self.advance();
+                Some(self.parse_type()?)
+            } else {
+                None
+            };
+            self.eat_semicolon();
+            methods.push(TraitMethod {
+                name: m_name,
+                params,
+                return_type,
+                span: m_start.merge(self.previous_span()),
+            });
+        }
+        self.consume(Token::RBrace, "Expected '}'")?;
+        Ok(TraitDecl {
+            is_pub,
+            doc,
+            name,
+            methods,
+            span: start_span.merge(self.previous_span()),
+        })
+    }
+
+    fn parse_impl_decl(&mut self, doc: Vec<String>) -> Result<ImplDecl, Diagnostic> {
+        let start_span = self.current_span();
+        self.consume(Token::Impl, "Expected 'impl'")?;
+        let first = self.consume_ident("Expected type or trait name")?;
+        let (trait_name, target_type) = if matches!(self.current_token(), Token::For) {
+            self.advance();
+            let target = self.consume_ident("Expected target type after 'for'")?;
+            (Some(first), target)
+        } else {
+            (None, first)
+        };
+        self.consume(Token::LBrace, "Expected '{'")?;
+        let mut methods = Vec::new();
+        while !matches!(self.current_token(), Token::RBrace) && !self.is_at_end() {
+            let mut m_doc = Vec::new();
+            while let Token::DocComment(line) = self.current_token().clone() {
+                m_doc.push(line);
+                self.advance();
+            }
+            let m_pub = if matches!(self.current_token(), Token::Pub) {
+                self.advance();
+                true
+            } else {
+                false
+            };
+            methods.push(self.parse_function_decl(m_pub, m_doc)?);
+        }
+        self.consume(Token::RBrace, "Expected '}'")?;
+        Ok(ImplDecl {
+            doc,
+            trait_name,
+            target_type,
+            methods,
+            span: start_span.merge(self.previous_span()),
+        })
+    }
+
+    fn parse_const_decl(&mut self, is_pub: bool, doc: Vec<String>) -> Result<ConstDecl, Diagnostic> {
         let start_span = self.current_span();
         self.consume(Token::Const, "Expected 'const'")?;
         let name = self.consume_ident("Expected constant name")?;
@@ -232,6 +326,7 @@ impl Parser {
         let end_span = self.previous_span();
         Ok(ConstDecl {
             is_pub,
+            doc,
             name,
             ty,
             value,
@@ -239,7 +334,7 @@ impl Parser {
         })
     }
 
-    fn parse_state_decl(&mut self, is_pub: bool) -> Result<StateDecl, Diagnostic> {
+    fn parse_state_decl(&mut self, is_pub: bool, doc: Vec<String>) -> Result<StateDecl, Diagnostic> {
         let start_span = self.current_span();
         self.consume(Token::State, "Expected 'state'")?;
         let name = self.consume_ident("Expected state name")?;
@@ -254,6 +349,7 @@ impl Parser {
         let end_span = self.previous_span();
         Ok(StateDecl {
             is_pub,
+            doc,
             name,
             temporal_param,
             ty,
@@ -262,7 +358,7 @@ impl Parser {
         })
     }
 
-    fn parse_constraint_decl(&mut self) -> Result<ConstraintDecl, Diagnostic> {
+    fn parse_constraint_decl(&mut self, doc: Vec<String>) -> Result<ConstraintDecl, Diagnostic> {
         let start_span = self.current_span();
         let is_invariant = match self.current_token() {
             Token::Constraint => {
@@ -308,6 +404,7 @@ impl Parser {
 
         let end_span = self.previous_span();
         Ok(ConstraintDecl {
+            doc,
             name,
             is_invariant,
             quantifier,
@@ -318,7 +415,7 @@ impl Parser {
         })
     }
 
-    fn parse_branch_decl(&mut self, is_pub: bool) -> Result<BranchDecl, Diagnostic> {
+    fn parse_branch_decl(&mut self, is_pub: bool, doc: Vec<String>) -> Result<BranchDecl, Diagnostic> {
         let start_span = self.current_span();
         self.consume(Token::Branch, "Expected 'branch'")?;
         let name = self.consume_ident("Expected branch name")?;
@@ -355,6 +452,7 @@ impl Parser {
         let end_span = self.previous_span();
         Ok(BranchDecl {
             is_pub,
+            doc,
             name,
             params,
             arms,
@@ -410,23 +508,23 @@ impl Parser {
         })
     }
 
-    fn parse_function_decl(&mut self, is_pub: bool) -> Result<FunctionDecl, Diagnostic> {
-        let start_span = self.current_span();
-        self.consume(Token::Fn, "Expected 'fn'")?;
-        let name = self.consume_ident("Expected function name")?;
-        let type_params = self.parse_type_params()?;
-
+    fn parse_fn_params(&mut self) -> Result<Vec<Param>, Diagnostic> {
         self.consume(Token::LParen, "Expected '('")?;
         let mut params = Vec::new();
         if !matches!(self.current_token(), Token::RParen) {
             loop {
+                let param_span = self.current_span();
                 let param_name = self.consume_ident("Expected parameter name")?;
-                self.consume(Token::Colon, "Expected ':'")?;
-                let ty = self.parse_type()?;
+                let ty = if param_name.0 == "self" && !matches!(self.current_token(), Token::Colon) {
+                    Type::Custom(Ident::new("Self"))
+                } else {
+                    self.consume(Token::Colon, "Expected ':'")?;
+                    self.parse_type()?
+                };
                 params.push(Param {
                     name: param_name,
                     ty,
-                    span: self.previous_span(),
+                    span: param_span.merge(self.previous_span()),
                 });
                 if !matches!(self.current_token(), Token::Comma) {
                     break;
@@ -435,6 +533,15 @@ impl Parser {
             }
         }
         self.consume(Token::RParen, "Expected ')'")?;
+        Ok(params)
+    }
+
+    fn parse_function_decl(&mut self, is_pub: bool, doc: Vec<String>) -> Result<FunctionDecl, Diagnostic> {
+        let start_span = self.current_span();
+        self.consume(Token::Fn, "Expected 'fn'")?;
+        let name = self.consume_ident("Expected function name")?;
+        let type_params = self.parse_type_params()?;
+        let params = self.parse_fn_params()?;
 
         let return_type = if matches!(self.current_token(), Token::Colon) {
             self.advance();
@@ -447,6 +554,7 @@ impl Parser {
         let end_span = self.previous_span();
         Ok(FunctionDecl {
             is_pub,
+            doc,
             name,
             type_params,
             params,
@@ -739,13 +847,26 @@ impl Parser {
             match self.current_token() {
                 Token::Dot => {
                     self.advance();
-                    let field = self.consume_ident("Expected field name after '.'")?;
-                    let span = self.previous_span();
-                    expr = Expr::FieldAccess {
-                        base: Box::new(expr),
-                        field,
-                        span,
-                    };
+                    let field = self.consume_ident("Expected field or method name after '.'")?;
+                    if matches!(self.current_token(), Token::LParen) {
+                        self.advance();
+                        let args = self.parse_call_args()?;
+                        self.consume(Token::RParen, "Expected ')'")?;
+                        let span = self.previous_span();
+                        expr = Expr::MethodCall {
+                            receiver: Box::new(expr),
+                            method: field,
+                            args,
+                            span,
+                        };
+                    } else {
+                        let span = self.previous_span();
+                        expr = Expr::FieldAccess {
+                            base: Box::new(expr),
+                            field,
+                            span,
+                        };
+                    }
                 }
                 Token::LBracket => {
                     let start = self.current_span();
@@ -1266,13 +1387,16 @@ impl Parser {
                 return;
             }
             match self.current_token() {
-                Token::Pub
+                Token::DocComment(_)
+                | Token::Pub
                 | Token::Mod
                 | Token::Use
                 | Token::State
                 | Token::Const
                 | Token::Struct
                 | Token::Enum
+                | Token::Trait
+                | Token::Impl
                 | Token::Constraint
                 | Token::Invariant
                 | Token::Branch

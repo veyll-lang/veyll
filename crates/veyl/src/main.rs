@@ -7,11 +7,11 @@ use veyl_diag::{explain_code, DiagnosticEmitter, StatusMarker};
 use veyl_solver::smt::SmtBackendKind;
 use veyl_syntax::span::FileId;
 use veylc::{
-    bench_file, build_file, check_file, emit_smt2, format_source, replay_trace_file, run_file,
-    save_trace_file, test_file, trace_file, verify_file, BuildTarget,
+    bench_file, build_file, check_file, doc_file, emit_smt2, format_source, replay_trace_file,
+    run_file, save_trace_file, test_file, trace_file, verify_file, BuildTarget, DocFormat,
 };
 
-const VERSION: &str = "0.4.0";
+const VERSION: &str = "0.5.0";
 
 #[derive(Parser)]
 #[command(name = "veyl", version = VERSION, about = "Veyll — Beyond linear execution.", long_about = None)]
@@ -123,6 +123,17 @@ enum Commands {
         #[arg(long, default_value = "10")]
         iterations: usize,
     },
+    /// Generate Markdown or HTML documentation from `///` doc comments
+    Doc {
+        /// Input .vyl file
+        file: PathBuf,
+        /// Output format (`md` or `html`)
+        #[arg(long, default_value = "md")]
+        format: String,
+        /// Output file path
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
 }
 
 fn main() -> Result<()> {
@@ -161,6 +172,7 @@ fn main() -> Result<()> {
             out,
         } => cmd_build(file, target, release, out),
         Commands::Bench { file, iterations } => cmd_bench(file, iterations),
+        Commands::Doc { file, format, out } => cmd_doc(file, format, out),
     }
 }
 
@@ -299,12 +311,19 @@ fn cmd_trace(file: PathBuf) -> Result<()> {
     Ok(())
 }
 
+fn is_veyll_source(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|e| e.to_str()),
+        Some("vyl" | "vyltest" | "vylspec")
+    )
+}
+
 fn cmd_fmt(path: PathBuf, check: bool) -> Result<()> {
     let mut files = Vec::new();
     if path.is_dir() {
         for entry in walkdir::WalkDir::new(&path) {
             let entry = entry?;
-            if entry.path().extension().map(|e| e == "vyl").unwrap_or(false) {
+            if is_veyll_source(entry.path()) {
                 files.push(entry.path().to_path_buf());
             }
         }
@@ -342,7 +361,7 @@ fn cmd_test(path: PathBuf) -> Result<()> {
     if path.is_dir() {
         for entry in walkdir::WalkDir::new(&path) {
             let entry = entry?;
-            if entry.path().extension().map(|e| e == "vyl").unwrap_or(false) {
+            if is_veyll_source(entry.path()) {
                 files.push(entry.path().to_path_buf());
             }
         }
@@ -350,7 +369,7 @@ fn cmd_test(path: PathBuf) -> Result<()> {
         files.push(path);
     }
 
-    println!("\n  VEYLL 0.2.0 · temporal test runner\n");
+    println!("\n  VEYLL 0.5.0 · temporal test runner\n");
 
     let mut total_pass = 0usize;
     let mut total_fail = 0usize;
@@ -412,7 +431,7 @@ fn cmd_build(
     match build_file(&file, bt, release, out.as_deref()) {
         Ok(art) => {
             println!(
-                "\n  VEYLL 0.4.0 · build ({})\n\n  {} Wrote {} ({} bytes)",
+                "\n  VEYLL 0.5.0 · build ({})\n\n  {} Wrote {} ({} bytes)",
                 art.target.label(),
                 StatusMarker::Satisfied.as_str(),
                 art.out_path.display(),
@@ -439,12 +458,29 @@ fn cmd_bench(file: PathBuf, iterations: usize) -> Result<()> {
     match bench_file(&file, iterations) {
         Ok(rep) => {
             println!(
-                "\n  VEYLL 0.4.0 · benchmark ({})\n\n  {} {} iterations · avg {} µs/run · {:.0} timelines/sec\n",
+                "\n  VEYLL 0.5.0 · benchmark ({})\n\n  {} {} iterations · avg {} µs/run · {:.0} timelines/sec\n",
                 rep.file_path,
                 StatusMarker::Satisfied.as_str(),
                 rep.iterations,
                 rep.avg_us,
                 rep.timelines_per_sec
+            );
+            Ok(())
+        }
+        Err(errors) => print_errors_and_exit(&file, errors),
+    }
+}
+
+fn cmd_doc(file: PathBuf, format: String, out: Option<PathBuf>) -> Result<()> {
+    let fmt = DocFormat::from_str_opt(&format).ok_or_else(|| {
+        anyhow::anyhow!("Invalid --format '{}': expected md or html", format)
+    })?;
+    match doc_file(&file, fmt, out.as_deref()) {
+        Ok(out_path) => {
+            println!(
+                "\n  VEYLL 0.5.0 · documentation\n\n  {} Wrote {}\n",
+                StatusMarker::Satisfied.as_str(),
+                out_path.display()
             );
             Ok(())
         }

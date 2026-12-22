@@ -1,0 +1,22 @@
+/// Veyll std::iter — Bounded deterministic iteration helpers
+
+/// Sum integers in the half-open range [start, end).
+pub fn sum_range(start: Int, end: Int) : Int {
+  let acc = 0
+  for i in start..end {
+    let acc = acc + i
+  }
+  return acc
+}
+
+/// Count positive elements in a List<Int>.
+pub fn count_positive(xs: List<Int>) : Int {
+  let n = xs.len()
+  let count = 0
+  for i in 0..n {
+    if xs[i] > 0 {
+      let count = count + 1
+    }
+  }
+  return count
+}

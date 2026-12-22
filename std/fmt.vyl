@@ -1,0 +1,15 @@
+/// Veyll std::fmt — Deterministic formatting helpers
+
+/// Format a key-value pair as `key=value`.
+pub fn format_kv(key: String, value: String) : String {
+  return key + "=" + value
+}
+
+/// Format a boolean verification status with geometric accessibility markers.
+pub fn format_status(ok: Bool, label: String) : String {
+  if ok {
+    return "● " + label
+  } else {
+    return "✕ " + label
+  }
+}

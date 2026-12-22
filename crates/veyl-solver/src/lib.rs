@@ -113,6 +113,7 @@ struct Solver<'a> {
     consts: BTreeMap<String, StateValue>,
     branches: BTreeMap<String, &'a HirBranch>,
     functions: BTreeMap<String, &'a HirFunction>,
+    methods: BTreeMap<(String, String), &'a HirFunction>,
     next_timeline_id: u64,
     pruned: Vec<PrunedBranch>,
     converged: Vec<ConvergedBranch>,
@@ -128,11 +129,18 @@ impl<'a> Solver<'a> {
         for f in &module.functions {
             functions.insert(f.name.clone(), f);
         }
+        let mut methods = BTreeMap::new();
+        for im in &module.impls {
+            for m in &im.methods {
+                methods.insert((im.target_type.clone(), m.name.clone()), m);
+            }
+        }
         Self {
             module,
             consts: BTreeMap::new(),
             branches,
             functions,
+            methods,
             next_timeline_id: 1,
             pruned: Vec::new(),
             converged: Vec::new(),
@@ -753,6 +761,74 @@ impl<'a> Solver<'a> {
                     )]),
                 }
             }
+            HirExpr::MethodCall {
+                receiver,
+                method,
+                args,
+                span,
+            } => {
+                let rec = self.eval_expr(receiver, current_tick, store, locals)?;
+                let mut eval_args = Vec::with_capacity(args.len());
+                for a in args {
+                    eval_args.push(self.eval_expr(a, current_tick, store, locals)?);
+                }
+                match method.as_str() {
+                    "len" => match &rec {
+                        StateValue::List(v) | StateValue::Tuple(v) => {
+                            return Ok(StateValue::Int(v.len() as i64));
+                        }
+                        StateValue::Map(m) => return Ok(StateValue::Int(m.len() as i64)),
+                        StateValue::String(s) => return Ok(StateValue::Int(s.len() as i64)),
+                        _ => {}
+                    },
+                    "to_string" => return Ok(StateValue::String(rec.display_string())),
+                    "is_some" => {
+                        if let StateValue::Enum { enum_name, variant, .. } = &rec {
+                            return Ok(StateValue::Bool(enum_name == "Option" && variant == "Some"));
+                        }
+                    }
+                    "is_none" => {
+                        if let StateValue::Enum { enum_name, variant, .. } = &rec {
+                            return Ok(StateValue::Bool(enum_name == "Option" && variant == "None"));
+                        }
+                    }
+                    "is_ok" => {
+                        if let StateValue::Enum { enum_name, variant, .. } = &rec {
+                            return Ok(StateValue::Bool(enum_name == "Result" && variant == "Ok"));
+                        }
+                    }
+                    "is_err" => {
+                        if let StateValue::Enum { enum_name, variant, .. } = &rec {
+                            return Ok(StateValue::Bool(enum_name == "Result" && variant == "Err"));
+                        }
+                    }
+                    _ => {}
+                }
+                let type_name = match &rec {
+                    StateValue::Struct { name, .. } => name.clone(),
+                    StateValue::Enum { enum_name, .. } => enum_name.clone(),
+                    StateValue::Int(_) => "Int".to_string(),
+                    StateValue::Float(_) => "Float".to_string(),
+                    StateValue::Bool(_) => "Bool".to_string(),
+                    StateValue::String(_) => "String".to_string(),
+                    _ => String::new(),
+                };
+                if let Some(m_fn) = self.methods.get(&(type_name.clone(), method.clone())).copied() {
+                    let mut m_locals = BTreeMap::new();
+                    if let Some(first_p) = m_fn.params.first() {
+                        m_locals.insert(first_p.name.clone(), rec);
+                    }
+                    for (p, v) in m_fn.params.iter().skip(1).zip(eval_args.into_iter()) {
+                        m_locals.insert(p.name.clone(), v);
+                    }
+                    self.eval_pure_block(&m_fn.body, current_tick, store, &mut m_locals)
+                } else {
+                    Err(vec![Diagnostic::error(
+                        format!("No method '{}' found for type '{}'", method, type_name),
+                        *span,
+                    )])
+                }
+            }
             HirExpr::Index { base, index, span } => {
                 let b = self.eval_expr(base, current_tick, store, locals)?;
                 let idx = self.eval_expr(index, current_tick, store, locals)?;
@@ -1358,5 +1434,31 @@ constraint NonNeg { forall t: Balance(t) >= 0 }
         let fp = cache::module_fingerprint(&h1);
         cache.insert(fp.clone(), rep1.clone());
         assert!(cache.get(&fp).is_some());
+    }
+
+    #[test]
+    fn test_solver_v05_trait_method_dispatch_and_generics() {
+        let src = r#"
+struct Entry { amount: Int }
+trait Summarize { fn value(self) : Int }
+impl Summarize for Entry {
+  fn value(self) : Int { return self.amount }
+}
+fn same<T: Eq>(a: T, b: T) : Bool { return a == b }
+
+test method_and_generic_dispatch {
+  let e = Entry { amount: 75 }
+  let xs = [1, 2, 3]
+  assert e.value() == 75
+  assert xs.len() == 3
+  assert same(e.value(), 75)
+  assert Option::Some(10).is_some()
+}
+"#;
+        let p = parse_file(FileId::new(0), src);
+        let h = lower_module(p.module).unwrap();
+        let outcomes = run_module_tests(&h).unwrap();
+        assert_eq!(outcomes.len(), 1);
+        assert!(outcomes[0].passed, "{:?}", outcomes[0].error);
     }
 }

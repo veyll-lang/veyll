@@ -7,12 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased] — `0.5.0`
+## [Unreleased] — `0.6.0`
 
 ### Planned
-- `veyl-lsp` Language Server & `vscode` extension (diagnostics, hover, goto-definition, inlay hints)
-- `trace` interactive debugger & `loom` package manager (`veyl add`, `veyl publish`, `veyl.lock`)
-- Default `std::io`, `std::sync`, `std::json` temporal modules
+- Compiler integration protocols (`veyl-lsp` protocol crate, DAP/trace streaming API, `veyl.toml`/`veyl.lock` resolver API)
+- Default libraries: `std::io`, `std::json`, `std::sync`
+
+---
+
+## [0.5.0] — 2026-12-23
+
+Traits & `impl` blocks, generic bounds & unification, lossless comment-preserving formatter, `veyl doc`, `.vyltest`/`.vylspec` support, and 5 new default `std/` libraries.
+
+### Added
+- **Traits, Impls & Generic Bounds (`veyl-syntax`, `veyl-hir`, `veyl-solver`):**
+  - `trait` and `impl` blocks (`impl Trait for Type` and inherent `impl Type`), `self` receiver, and `.method(...)` dispatch.
+  - Generic type-parameter unification and trait-bound enforcement (`<T: Eq + Ord>`), with built-in traits `Reversible`, `Hashable`, `Eq`, `Ord`, and `Display`.
+- **Lossless Formatter & Documentation Generator:**
+  - `veyl_syntax::fmt::format_vyl_lossless` preserving all `///`, `//`, and `/* */` comments idempotently.
+  - `veyl doc [--format md|html] [-o OUT]` and `veylc doc` extracting `///` doc comments into Markdown or dark-first HTML.
+  - `.vyltest` and `.vylspec` file discovery in `veyl test` and `veyl fmt`.
+- **Default Standard Library (`std/`):**
+  - Added `std/option.vyl`, `std/result.vyl`, `std/string.vyl`, `std/iter.vyl`, and `std/fmt.vyl`.
+- **Examples & Tests:**
+  - Added `examples/traits_generics.vyl` and `examples/ledger.vyltest`.
 
 ---
 

@@ -1,0 +1,17 @@
+// Standalone .vyltest specification for ledger transitions
+
+state LedgerTestBalance(t) : Int = 500
+
+constraint NonNegTest {
+  forall t: LedgerTestBalance(t) >= 0
+}
+
+branch debit(amount: Int) {
+  commit ~> LedgerTestBalance(t + 1) = LedgerTestBalance(t) - amount
+  revert ~> LedgerTestBalance(t + 1) = LedgerTestBalance(t)
+}
+
+test debit_within_balance {
+  debit(200)
+  assert LedgerTestBalance(1) >= 0
+}

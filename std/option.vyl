@@ -1,0 +1,14 @@
+/// Veyll std::option — Option<T> temporal helpers
+
+/// Unwrap an Option<Int> or return a default fallback value.
+pub fn unwrap_or_int(opt: Option<Int>, fallback: Int) : Int {
+  return match opt {
+    Option::Some(v) => v,
+    Option::None => fallback,
+  }
+}
+
+/// Return true if the Option holds a value.
+pub fn is_some_opt(opt: Option<Int>) : Bool {
+  return opt.is_some()
+}

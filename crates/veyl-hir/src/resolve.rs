@@ -2,9 +2,10 @@
 
 use crate::{
     BranchKind, HirBinaryOp, HirBlock, HirBranch, HirBranchArm, HirConst, HirConstraint, HirEnum,
-    HirExpr, HirField, HirFunction, HirLet, HirLiteral, HirMatchArm, HirModule, HirParam,
+    HirExpr, HirField, HirFunction, HirImpl, HirLet, HirLiteral, HirMatchArm, HirModule, HirParam,
     HirPattern, HirState, HirStmt, HirStruct, HirTemporalAccess, HirTemporalIndex, HirTest,
-    HirTransition, HirType, HirUnaryOp, HirVariant, Invertibility, Quantifier,
+    HirTrait, HirTraitMethod, HirTransition, HirType, HirTypeParam, HirUnaryOp, HirVariant,
+    Invertibility, Quantifier,
 };
 use std::collections::BTreeMap;
 use veyl_diag::Diagnostic;
@@ -18,6 +19,7 @@ pub struct Resolver {
     const_names: BTreeMap<String, Span>,
     struct_names: BTreeMap<String, Span>,
     enum_names: BTreeMap<String, Vec<String>>,
+    trait_names: BTreeMap<String, Span>,
     constraint_names: BTreeMap<String, Span>,
     branch_names: BTreeMap<String, Span>,
     function_names: BTreeMap<String, Span>,
@@ -49,12 +51,18 @@ impl Resolver {
         enum_names.insert("Option".to_string(), vec!["Some".to_string(), "None".to_string()]);
         enum_names.insert("Result".to_string(), vec!["Ok".to_string(), "Err".to_string()]);
 
+        let mut trait_names = BTreeMap::new();
+        for builtin_trait in ["Reversible", "Hashable", "Eq", "Ord", "Display"] {
+            trait_names.insert(builtin_trait.to_string(), Span::default());
+        }
+
         Self {
             file_id,
             state_names: BTreeMap::new(),
             const_names: BTreeMap::new(),
             struct_names: BTreeMap::new(),
             enum_names,
+            trait_names,
             constraint_names: BTreeMap::new(),
             branch_names: BTreeMap::new(),
             function_names: BTreeMap::new(),
@@ -69,6 +77,8 @@ impl Resolver {
         let mut consts = Vec::new();
         let mut structs = Vec::new();
         let mut enums = Vec::new();
+        let mut traits = Vec::new();
+        let mut impls = Vec::new();
         let mut constraints = Vec::new();
         let mut branches = Vec::new();
         let mut functions = Vec::new();
@@ -106,6 +116,10 @@ impl Resolver {
                         self.enum_names.insert(en.name.0.clone(), vars);
                     }
                 }
+                Item::Trait(tr) => {
+                    self.trait_names.insert(tr.name.0.clone(), tr.span);
+                }
+                Item::Impl(_) => {}
                 Item::Constraint(c) => {
                     if self.constraint_names.contains_key(&c.name.0) {
                         self.error(format!("Duplicate constraint '{}'", c.name.0), c.span);
@@ -139,6 +153,8 @@ impl Resolver {
                 Item::Const(c) => consts.push(self.resolve_const(c)?),
                 Item::Struct(st) => structs.push(self.resolve_struct(st)?),
                 Item::Enum(en) => enums.push(self.resolve_enum(en)?),
+                Item::Trait(tr) => traits.push(self.resolve_trait(tr)?),
+                Item::Impl(im) => impls.push(self.resolve_impl(im)?),
                 Item::Constraint(c) => constraints.push(self.resolve_constraint(c)?),
                 Item::Branch(b) => branches.push(self.resolve_branch(b)?),
                 Item::Function(f) => functions.push(self.resolve_function(f)?),
@@ -159,10 +175,73 @@ impl Resolver {
             consts,
             structs,
             enums,
+            traits,
+            impls,
             constraints,
             branches,
             functions,
             tests,
+            span: ast.span,
+        })
+    }
+
+    fn resolve_type_params(&self, tps: Vec<TypeParam>) -> Vec<HirTypeParam> {
+        tps.into_iter()
+            .map(|tp| HirTypeParam {
+                name: tp.name.0,
+                bounds: tp.bounds.into_iter().map(|b| b.0).collect(),
+            })
+            .collect()
+    }
+
+    fn resolve_trait(&mut self, ast: TraitDecl) -> Result<HirTrait, Vec<Diagnostic>> {
+        let mut methods = Vec::new();
+        for m in ast.methods {
+            let mut params = Vec::new();
+            for p in m.params {
+                params.push(HirParam {
+                    name: p.name.0,
+                    ty: self.resolve_type(p.ty)?,
+                    span: p.span,
+                });
+            }
+            let return_type = m.return_type.map(|t| self.resolve_type(t)).transpose()?;
+            methods.push(HirTraitMethod {
+                name: m.name.0,
+                params,
+                return_type,
+                span: m.span,
+            });
+        }
+        Ok(HirTrait {
+            doc: ast.doc,
+            name: ast.name.0,
+            methods,
+            span: ast.span,
+        })
+    }
+
+    fn resolve_impl(&mut self, ast: ImplDecl) -> Result<HirImpl, Vec<Diagnostic>> {
+        let target_type = ast.target_type.0.clone();
+        let trait_name = ast.trait_name.map(|t| t.0);
+        if let Some(tn) = &trait_name {
+            if !self.trait_names.contains_key(tn) {
+                self.error(format!("Unknown trait '{}'", tn), ast.span);
+            }
+        }
+        let mut methods = Vec::new();
+        for mut m in ast.methods {
+            for p in &mut m.params {
+                if p.name.0 == "self" {
+                    p.ty = Type::Custom(Ident::new(target_type.clone()));
+                }
+            }
+            methods.push(self.resolve_function(m)?);
+        }
+        Ok(HirImpl {
+            trait_name,
+            target_type,
+            methods,
             span: ast.span,
         })
     }
@@ -177,8 +256,9 @@ impl Resolver {
             });
         }
         Ok(HirStruct {
+            doc: ast.doc,
             name: ast.name.0,
-            type_params: ast.type_params.into_iter().map(|i| i.0).collect(),
+            type_params: self.resolve_type_params(ast.type_params),
             fields,
             span: ast.span,
         })
@@ -198,8 +278,9 @@ impl Resolver {
             });
         }
         Ok(HirEnum {
+            doc: ast.doc,
             name: ast.name.0,
-            type_params: ast.type_params.into_iter().map(|i| i.0).collect(),
+            type_params: self.resolve_type_params(ast.type_params),
             variants,
             span: ast.span,
         })
@@ -209,6 +290,7 @@ impl Resolver {
         let ty = self.resolve_type(ast.ty)?;
         let value = self.resolve_expr(ast.value)?;
         Ok(HirConst {
+            doc: ast.doc,
             name: ast.name.0,
             ty,
             value,
@@ -224,6 +306,7 @@ impl Resolver {
         self.temporal_param = None;
 
         Ok(HirState {
+            doc: ast.doc,
             name: ast.name.0,
             temporal_param,
             ty,
@@ -250,6 +333,7 @@ impl Resolver {
         self.temporal_param = None;
 
         Ok(HirConstraint {
+            doc: ast.doc,
             name: ast.name.0,
             is_invariant: ast.is_invariant,
             quantifier,
@@ -303,6 +387,7 @@ impl Resolver {
         }
 
         Ok(HirBranch {
+            doc: ast.doc,
             name: ast.name.0,
             params,
             arms,
@@ -330,8 +415,9 @@ impl Resolver {
         }
 
         Ok(HirFunction {
+            doc: ast.doc,
             name: ast.name.0,
-            type_params: ast.type_params.into_iter().map(|i| i.0).collect(),
+            type_params: self.resolve_type_params(ast.type_params),
             params,
             return_type,
             body,
@@ -550,6 +636,24 @@ impl Resolver {
                 field: field.0,
                 span,
             }),
+            Expr::MethodCall {
+                receiver,
+                method,
+                args,
+                span,
+            } => {
+                let rec = self.resolve_expr(*receiver)?;
+                let mut hir_args = Vec::with_capacity(args.len());
+                for a in args {
+                    hir_args.push(self.resolve_expr(a)?);
+                }
+                Ok(HirExpr::MethodCall {
+                    receiver: Box::new(rec),
+                    method: method.0,
+                    args: hir_args,
+                    span,
+                })
+            }
             Expr::Index { base, index, span } => Ok(HirExpr::Index {
                 base: Box::new(self.resolve_expr(*base)?),
                 index: Box::new(self.resolve_expr(*index)?),

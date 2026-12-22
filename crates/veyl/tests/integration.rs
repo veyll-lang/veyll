@@ -26,7 +26,7 @@ fn test_veyl_check_ledger_human_and_json() {
         .expect("run veyl check");
     assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("VEYLL 0.4.0"));
+    assert!(stdout.contains("VEYLL 0.5.0"));
     assert!(stdout.contains("● VERIFIED"));
     assert!(stdout.contains("✕ PRUNED"));
     assert!(stdout.contains("▲ CONVERGED"));
@@ -96,11 +96,17 @@ fn test_veyl_trace_and_examples_and_std() {
         "examples/pendulum.vyl",
         "examples/escrow.vyl",
         "examples/vault.vyl",
+        "examples/traits_generics.vyl",
         "std/core.vyl",
         "std/hash.vyl",
         "std/time.vyl",
         "std/math.vyl",
         "std/collections.vyl",
+        "std/option.vyl",
+        "std/result.vyl",
+        "std/string.vyl",
+        "std/iter.vyl",
+        "std/fmt.vyl",
     ] {
         let p = root.join(rel);
         let check = Command::new(veyl_bin()).arg("check").arg(&p).output().unwrap();
@@ -299,4 +305,52 @@ fn test_veyl_v04_build_bytecode_wasm_native_and_bench() {
     let _ = std::fs::remove_file(&bc_path);
     let _ = std::fs::remove_file(&wasm_path);
     let _ = std::fs::remove_file(&c_path);
+}
+
+#[test]
+fn test_veyl_v05_traits_doc_lossless_fmt_and_vyltest() {
+    let root = repo_root();
+    let tg = root.join("examples/traits_generics.vyl");
+    let vyltest = root.join("examples/ledger.vyltest");
+    let pid = std::process::id();
+
+    let test_tg = Command::new(veyl_bin()).arg("test").arg(&tg).output().unwrap();
+    assert!(test_tg.status.success(), "{}", String::from_utf8_lossy(&test_tg.stderr));
+    assert!(String::from_utf8_lossy(&test_tg.stdout).contains("1 passed · 0 failed"));
+
+    let test_vt = Command::new(veyl_bin()).arg("test").arg(&vyltest).output().unwrap();
+    assert!(test_vt.status.success());
+    assert!(String::from_utf8_lossy(&test_vt.stdout).contains("1 passed · 0 failed"));
+
+    let md_path = std::env::temp_dir().join(format!("veyll_v05_{}.md", pid));
+    let html_path = std::env::temp_dir().join(format!("veyll_v05_{}.html", pid));
+    let doc_md = Command::new(veyl_bin())
+        .args(["doc", "--format", "md", "-o"])
+        .arg(&md_path)
+        .arg(&tg)
+        .output()
+        .unwrap();
+    assert!(doc_md.status.success());
+    let md_text = std::fs::read_to_string(&md_path).unwrap();
+    assert!(md_text.contains("A reversible account entry."));
+    assert!(md_text.contains("trait Summarize"));
+
+    let doc_html = Command::new(veyl_bin())
+        .args(["doc", "--format", "html", "-o"])
+        .arg(&html_path)
+        .arg(&tg)
+        .output()
+        .unwrap();
+    assert!(doc_html.status.success());
+    let html_text = std::fs::read_to_string(&html_path).unwrap();
+    assert!(html_text.contains("#0A0C10"));
+
+    // Lossless fmt preserves inline & doc comments
+    let sample = "/// Doc\nstate X(t) : Int = 1 // inline comment\n";
+    let formatted = veylc::format_source(sample).unwrap();
+    assert!(formatted.contains("// inline comment"));
+    assert!(formatted.contains("/// Doc"));
+
+    let _ = std::fs::remove_file(&md_path);
+    let _ = std::fs::remove_file(&html_path);
 }

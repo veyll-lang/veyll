@@ -1,5 +1,8 @@
 //! veylc — Veyll compiler library & driver.
 
+pub mod docgen;
+pub use docgen::{generate_docs, DocFormat};
+
 use std::io::Write;
 use std::path::Path;
 use termcolor::{Color, ColorChoice, ColorSpec, StandardStream, WriteColor};
@@ -20,12 +23,7 @@ use veyl_solver::{
     smt::{verify_module, ProofStatus, SmtBackendKind, SmtLib2Encoder, VerificationReport},
     solve_module, ConvergedBranch, PrunedBranch, SolveResult, TestOutcome,
 };
-use veyl_syntax::ast::{
-    BinaryOp, BranchDecl, ConstraintDecl, Expr, FunctionDecl, Item, Literal, Pattern, Stmt,
-    TemporalIndex, UnaryOp,
-};
-use veyl_syntax::span::{FileId, Span};
-use veyl_syntax::parse_file;
+use veyl_syntax::span::Span;
 
 /// Compile a `.vyl` file (resolving `mod` / `use` imports) and return the lowered, type-checked HIR module.
 pub fn compile_file(path: &Path) -> Result<HirModule, Vec<Diagnostic>> {
@@ -71,6 +69,31 @@ pub fn emit_mir(path: &Path, optimize: bool) -> Result<String, Vec<Diagnostic>> 
     }
     serde_json::to_string_pretty(&mir)
         .map_err(|e| vec![Diagnostic::error(format!("Failed to serialize MIR: {}", e), Span::default())])
+}
+
+/// Generate Markdown or HTML documentation from `///` doc comments in a `.vyl` file.
+pub fn doc_file(
+    path: &Path,
+    format: DocFormat,
+    out: Option<&Path>,
+) -> Result<std::path::PathBuf, Vec<Diagnostic>> {
+    let hir = compile_file(path)?;
+    let name = path.display().to_string();
+    let content = generate_docs(&hir, &name, format);
+    let ext = match format {
+        DocFormat::Markdown => "md",
+        DocFormat::Html => "html",
+    };
+    let out_path = out
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| path.with_extension(ext));
+    std::fs::write(&out_path, content).map_err(|e| {
+        vec![Diagnostic::error(
+            format!("Failed to write doc '{}': {}", out_path.display(), e),
+            Span::default(),
+        )]
+    })?;
+    Ok(out_path)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -212,7 +235,7 @@ impl VerifyResult {
         let mut stdout = StandardStream::stdout(ColorChoice::Always);
         writeln!(
             stdout,
-            "\n  VEYLL 0.4.0 · symbolic SMT verifier (backend: {}, cache: {})\n",
+            "\n  VEYLL 0.5.0 · symbolic SMT verifier (backend: {}, cache: {})\n",
             self.report.backend_used,
             if self.report.cache_hit { "hit" } else { "miss" }
         )?;
@@ -401,7 +424,7 @@ impl TraceReplayResult {
         let mut stdout = StandardStream::stdout(ColorChoice::Always);
         writeln!(
             stdout,
-            "\n  VEYLL 0.4.0 · portable .vyltrace replay ({})\n",
+            "\n  VEYLL 0.5.0 · portable .vyltrace replay ({})\n",
             self.trace.source_file
         )?;
         if let Some(n) = self.verified_ticks {
@@ -489,7 +512,7 @@ impl CheckResult {
     fn render_human(&self) -> std::io::Result<()> {
         let mut stdout = StandardStream::stdout(ColorChoice::Always);
 
-        writeln!(stdout, "\n  VEYLL 0.4.0 · temporal constraint verifier\n")?;
+        writeln!(stdout, "\n  VEYLL 0.5.0 · temporal constraint verifier\n")?;
 
         let constraint_summary = if self.hir.constraints.is_empty() {
             "no constraints".to_string()
@@ -653,9 +676,9 @@ impl RunResult {
         let mut stdout = StandardStream::stdout(ColorChoice::Always);
 
         if let Some(tick) = self.replayed_tick {
-            writeln!(stdout, "\n  VEYLL 0.4.0 · deterministic replay (at t={:02})\n", tick)?;
+            writeln!(stdout, "\n  VEYLL 0.5.0 · deterministic replay (at t={:02})\n", tick)?;
         } else {
-            writeln!(stdout, "\n  VEYLL 0.4.0 · deterministic execution\n")?;
+            writeln!(stdout, "\n  VEYLL 0.5.0 · deterministic execution\n")?;
         }
 
         let total = self.timelines.len();
@@ -702,7 +725,7 @@ impl TraceResult {
         spec.set_fg(Some(Color::Magenta));
         spec.set_bold(true);
         stdout.set_color(&spec)?;
-        writeln!(stdout, "\n  VEYLL 0.4.0 · temporal trace")?;
+        writeln!(stdout, "\n  VEYLL 0.5.0 · temporal trace")?;
         stdout.reset()?;
         writeln!(stdout)?;
 
@@ -937,6 +960,15 @@ fn format_hir_expr(expr: &HirExpr) -> String {
             format!("{} {{ {} }}", name, s.join(", "))
         }
         HirExpr::FieldAccess { base, field, .. } => format!("{}.{}", format_hir_expr(base), field),
+        HirExpr::MethodCall {
+            receiver,
+            method,
+            args,
+            ..
+        } => {
+            let a: Vec<String> = args.iter().map(format_hir_expr).collect();
+            format!("{}.{}({})", format_hir_expr(receiver), method, a.join(", "))
+        }
         HirExpr::Index { base, index, .. } => {
             format!("{}[{}]", format_hir_expr(base), format_hir_expr(index))
         }
@@ -967,387 +999,11 @@ fn format_hir_index(idx: &HirTemporalIndex) -> String {
     }
 }
 
-/// Format a `.vyl` source string deterministically while preserving leading `//` comments.
+/// Format a `.vyl` source string losslessly, preserving all `///`, `//`, and `/* */` comments.
 pub fn format_source(source: &str) -> Result<String, Vec<Diagnostic>> {
-    let parsed = parse_file(FileId::new(0), source);
-    if !parsed.errors.is_empty() {
-        return Err(parsed
-            .errors
-            .into_iter()
+    veyl_syntax::fmt::format_vyl_lossless(source).map_err(|errs| {
+        errs.into_iter()
             .map(|d| Diagnostic::error(d.message, d.span))
-            .collect());
-    }
-
-    // Preserve leading header comments
-    let mut header = String::new();
-    for line in source.lines() {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("//") {
-            header.push_str(trimmed);
-            header.push('\n');
-        } else if trimmed.is_empty() && !header.is_empty() {
-            break;
-        } else {
-            break;
-        }
-    }
-
-    let mut out = String::new();
-    if !header.is_empty() {
-        out.push_str(&header);
-        out.push('\n');
-    }
-
-    for (idx, item) in parsed.module.items.iter().enumerate() {
-        if idx > 0 {
-            out.push('\n');
-        }
-        let pub_prefix = |is_pub: bool| if is_pub { "pub " } else { "" };
-        match item {
-            Item::Mod(m) => {
-                out.push_str(&format!("{}mod {}\n", pub_prefix(m.is_pub), m.name.0));
-            }
-            Item::Use(u) => {
-                let p: Vec<&str> = u.path.iter().map(|i| i.0.as_str()).collect();
-                let alias = u
-                    .alias
-                    .as_ref()
-                    .map(|a| format!(" as {}", a.0))
-                    .unwrap_or_default();
-                out.push_str(&format!("{}use {}{}\n", pub_prefix(u.is_pub), p.join("::"), alias));
-            }
-            Item::State(s) => {
-                out.push_str(&format!(
-                    "{}state {}({}) : {} = {}\n",
-                    pub_prefix(s.is_pub),
-                    s.name.0,
-                    s.temporal_param.0,
-                    s.ty,
-                    format_ast_expr(&s.initial_value)
-                ));
-            }
-            Item::Const(c) => {
-                out.push_str(&format!(
-                    "{}const {} : {} = {}\n",
-                    pub_prefix(c.is_pub),
-                    c.name.0,
-                    c.ty,
-                    format_ast_expr(&c.value)
-                ));
-            }
-            Item::Struct(st) => {
-                let fields: Vec<String> = st
-                    .fields
-                    .iter()
-                    .map(|f| format!("  {}: {},\n", f.name.0, f.ty))
-                    .collect();
-                out.push_str(&format!(
-                    "{}struct {} {{\n{}}}\n",
-                    pub_prefix(st.is_pub),
-                    st.name.0,
-                    fields.join("")
-                ));
-            }
-            Item::Enum(en) => {
-                let vars: Vec<String> = en
-                    .variants
-                    .iter()
-                    .map(|v| {
-                        if v.fields.is_empty() {
-                            format!("  {},\n", v.name.0)
-                        } else {
-                            let ts: Vec<String> = v.fields.iter().map(|t| t.to_string()).collect();
-                            format!("  {}({}),\n", v.name.0, ts.join(", "))
-                        }
-                    })
-                    .collect();
-                out.push_str(&format!(
-                    "{}enum {} {{\n{}}}\n",
-                    pub_prefix(en.is_pub),
-                    en.name.0,
-                    vars.join("")
-                ));
-            }
-            Item::Constraint(c) => {
-                out.push_str(&format_constraint(c));
-            }
-            Item::Branch(b) => {
-                out.push_str(&format_branch(b));
-            }
-            Item::Function(f) => {
-                out.push_str(&format_fn(f));
-            }
-            Item::Test(t) => {
-                out.push_str(&format!("test {} {{\n{}}}\n", t.name.0, format_block_stmts(&t.body, 2)));
-            }
-            Item::Let(l) => {
-                out.push_str(&format!("let {} = {}\n", l.name.0, format_ast_expr(&l.value)));
-            }
-        }
-    }
-    Ok(out)
-}
-
-fn format_constraint(c: &ConstraintDecl) -> String {
-    let kw = if c.is_invariant { "invariant" } else { "constraint" };
-    let q = match c.quantifier {
-        veyl_syntax::ast::Quantifier::Forall => "forall",
-        veyl_syntax::ast::Quantifier::Exists => "exists",
-    };
-    let range_s = c
-        .range
-        .as_ref()
-        .map(|(s, e)| format!(" in {}..{}", format_ast_expr(s), format_ast_expr(e)))
-        .unwrap_or_default();
-    format!(
-        "{} {} {{\n  {} {}{}: {}\n}}\n",
-        kw,
-        c.name.0,
-        q,
-        c.temporal_param.0,
-        range_s,
-        format_ast_expr(&c.body)
-    )
-}
-
-fn format_branch(b: &BranchDecl) -> String {
-    let pub_s = if b.is_pub { "pub " } else { "" };
-    let mut s = format!("{}branch {}", pub_s, b.name.0);
-    if !b.params.is_empty() {
-        let params: Vec<String> = b
-            .params
-            .iter()
-            .map(|p| format!("{}: {}", p.name.0, p.ty))
-            .collect();
-        s.push_str(&format!("({})", params.join(", ")));
-    }
-    s.push_str(" {\n");
-    for arm in &b.arms {
-        let kw = match arm.kind {
-            veyl_syntax::ast::BranchKind::Commit => "commit",
-            veyl_syntax::ast::BranchKind::Revert => "revert",
-        };
-        for tr in &arm.transitions {
-            s.push_str(&format!(
-                "  {} ~> {} = {}\n",
-                kw,
-                format_ast_expr(&tr.lhs),
-                format_ast_expr(&tr.rhs)
-            ));
-        }
-    }
-    s.push_str("}\n");
-    s
-}
-
-fn format_fn(f: &FunctionDecl) -> String {
-    let pub_s = if f.is_pub { "pub " } else { "" };
-    let params: Vec<String> = f
-        .params
-        .iter()
-        .map(|p| format!("{}: {}", p.name.0, p.ty))
-        .collect();
-    let ret = f
-        .return_type
-        .as_ref()
-        .map(|t| format!(" : {}", t))
-        .unwrap_or_default();
-    format!(
-        "{}fn {}({}){} {{\n{}}}\n",
-        pub_s,
-        f.name.0,
-        params.join(", "),
-        ret,
-        format_block_stmts(&f.body, 2)
-    )
-}
-
-fn format_block_stmts(block: &veyl_syntax::ast::Block, indent: usize) -> String {
-    let pad = " ".repeat(indent);
-    let mut s = String::new();
-    for stmt in &block.stmts {
-        match stmt {
-            Stmt::Let(l) => {
-                let ty = l
-                    .ty
-                    .as_ref()
-                    .map(|t| format!(" : {}", t))
-                    .unwrap_or_default();
-                s.push_str(&format!("{}let {}{} = {}\n", pad, l.name.0, ty, format_ast_expr(&l.value)));
-            }
-            Stmt::Assert(e, _) => s.push_str(&format!("{}assert {}\n", pad, format_ast_expr(e))),
-            Stmt::Assume(e, _) => s.push_str(&format!("{}assume {}\n", pad, format_ast_expr(e))),
-            Stmt::Return(Some(e), _) => {
-                s.push_str(&format!("{}return {}\n", pad, format_ast_expr(e)))
-            }
-            Stmt::Return(None, _) => s.push_str(&format!("{}return\n", pad)),
-            Stmt::If {
-                cond,
-                then_block,
-                else_block,
-                ..
-            } => {
-                s.push_str(&format!(
-                    "{}if {} {{\n{}{}}}",
-                    pad,
-                    format_ast_expr(cond),
-                    format_block_stmts(then_block, indent + 2),
-                    pad
-                ));
-                if let Some(eb) = else_block {
-                    s.push_str(&format!(
-                        " else {{\n{}{}}}",
-                        format_block_stmts(eb, indent + 2),
-                        pad
-                    ));
-                }
-                s.push('\n');
-            }
-            Stmt::For {
-                var,
-                start,
-                end,
-                body,
-                ..
-            } => {
-                s.push_str(&format!(
-                    "{}for {} in {}..{} {{\n{}{}}}\n",
-                    pad,
-                    var.0,
-                    format_ast_expr(start),
-                    format_ast_expr(end),
-                    format_block_stmts(body, indent + 2),
-                    pad
-                ));
-            }
-            Stmt::While { cond, body, .. } => {
-                s.push_str(&format!(
-                    "{}while {} {{\n{}{}}}\n",
-                    pad,
-                    format_ast_expr(cond),
-                    format_block_stmts(body, indent + 2),
-                    pad
-                ));
-            }
-            Stmt::Expr(e) => s.push_str(&format!("{}{}\n", pad, format_ast_expr(e))),
-        }
-    }
-    s
-}
-
-fn format_ast_expr(expr: &Expr) -> String {
-    match expr {
-        Expr::Literal(l) => match l {
-            Literal::Int(i) => i.to_string(),
-            Literal::Float(f) => f.to_string(),
-            Literal::Bool(b) => b.to_string(),
-            Literal::String(s) => format!("\"{}\"", s),
-        },
-        Expr::Ident(i) => i.0.clone(),
-        Expr::TemporalAccess(ta) => format!("{}({})", ta.base.0, format_ast_index(&ta.index)),
-        Expr::Binary(op, l, r) => {
-            let op_s = match op {
-                BinaryOp::Add => "+",
-                BinaryOp::Sub => "-",
-                BinaryOp::Mul => "*",
-                BinaryOp::Div => "/",
-                BinaryOp::Mod => "%",
-                BinaryOp::Eq => "==",
-                BinaryOp::Ne => "!=",
-                BinaryOp::Lt => "<",
-                BinaryOp::Le => "<=",
-                BinaryOp::Gt => ">",
-                BinaryOp::Ge => ">=",
-                BinaryOp::And => "&&",
-                BinaryOp::Or => "||",
-            };
-            format!("{} {} {}", format_ast_expr(l), op_s, format_ast_expr(r))
-        }
-        Expr::Unary(op, e) => match op {
-            UnaryOp::Neg => format!("-{}", format_ast_expr(e)),
-            UnaryOp::Not => format!("!{}", format_ast_expr(e)),
-        },
-        Expr::Call(name, args) => {
-            let args_s: Vec<String> = args.iter().map(format_ast_expr).collect();
-            format!("{}({})", name.0, args_s.join(", "))
-        }
-        Expr::Path(p) => p.iter().map(|i| i.0.as_str()).collect::<Vec<_>>().join("::"),
-        Expr::PathCall(p, args) => {
-            let ps: Vec<&str> = p.iter().map(|i| i.0.as_str()).collect();
-            let args_s: Vec<String> = args.iter().map(format_ast_expr).collect();
-            format!("{}({})", ps.join("::"), args_s.join(", "))
-        }
-        Expr::Quantified(q, var, body) => {
-            let q_s = match q {
-                veyl_syntax::ast::Quantifier::Forall => "forall",
-                veyl_syntax::ast::Quantifier::Exists => "exists",
-            };
-            format!("{} {}: {}", q_s, var.0, format_ast_expr(body))
-        }
-        Expr::Paren(e) => format!("({})", format_ast_expr(e)),
-        Expr::List(elems) => {
-            let s: Vec<String> = elems.iter().map(format_ast_expr).collect();
-            format!("[{}]", s.join(", "))
-        }
-        Expr::Tuple(elems) => {
-            let s: Vec<String> = elems.iter().map(format_ast_expr).collect();
-            format!("({})", s.join(", "))
-        }
-        Expr::StructInit { name, fields, .. } => {
-            let s: Vec<String> = fields
-                .iter()
-                .map(|(k, v)| format!("{}: {}", k.0, format_ast_expr(v)))
-                .collect();
-            format!("{} {{ {} }}", name.0, s.join(", "))
-        }
-        Expr::FieldAccess { base, field, .. } => format!("{}.{}", format_ast_expr(base), field.0),
-        Expr::Index { base, index, .. } => {
-            format!("{}[{}]", format_ast_expr(base), format_ast_expr(index))
-        }
-        Expr::If { cond, .. } => format!("if {} {{ ... }}", format_ast_expr(cond)),
-        Expr::Match {
-            scrutinee, arms, ..
-        } => {
-            let arms_s: Vec<String> = arms
-                .iter()
-                .map(|a| format!("{} => {}", format_pattern(&a.pattern), format_ast_expr(&a.body)))
-                .collect();
-            format!("match {} {{ {} }}", format_ast_expr(scrutinee), arms_s.join(", "))
-        }
-    }
-}
-
-fn format_pattern(pat: &Pattern) -> String {
-    match pat {
-        Pattern::Wildcard => "_".to_string(),
-        Pattern::Literal(l) => match l {
-            Literal::Int(i) => i.to_string(),
-            Literal::Float(f) => f.to_string(),
-            Literal::Bool(b) => b.to_string(),
-            Literal::String(s) => format!("\"{}\"", s),
-        },
-        Pattern::Ident(i) => i.0.clone(),
-        Pattern::Variant { path, bindings } => {
-            let p: Vec<&str> = path.iter().map(|i| i.0.as_str()).collect();
-            if bindings.is_empty() {
-                p.join("::")
-            } else {
-                let b: Vec<String> = bindings.iter().map(format_pattern).collect();
-                format!("{}({})", p.join("::"), b.join(", "))
-            }
-        }
-        Pattern::Tuple(pats) => {
-            let s: Vec<String> = pats.iter().map(format_pattern).collect();
-            format!("({})", s.join(", "))
-        }
-    }
-}
-
-fn format_ast_index(idx: &TemporalIndex) -> String {
-    match idx {
-        TemporalIndex::Var(v) => v.0.clone(),
-        TemporalIndex::Literal(i) => i.to_string(),
-        TemporalIndex::Add(l, r) => format!("{} + {}", format_ast_index(l), format_ast_index(r)),
-        TemporalIndex::Sub(l, r) => format!("{} - {}", format_ast_index(l), format_ast_index(r)),
-    }
+            .collect()
+    })
 }

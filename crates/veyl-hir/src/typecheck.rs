@@ -1,11 +1,11 @@
 //! Type checking for Veyll HIR (v0.2).
 
 use crate::{
-    HirBinaryOp, HirBlock, HirBranch, HirConst, HirConstraint, HirExpr, HirFunction,
-    HirLiteral, HirModule, HirPattern, HirState, HirStmt, HirTemporalIndex, HirTest,
-    HirType, HirUnaryOp,
+    HirBinaryOp, HirBlock, HirBranch, HirConst, HirConstraint, HirExpr, HirFunction, HirImpl,
+    HirLiteral, HirModule, HirPattern, HirState, HirStmt, HirTemporalIndex, HirTest, HirType,
+    HirTypeParam, HirUnaryOp,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use veyl_diag::Diagnostic;
 use veyl_syntax::span::{ByteIndex, Location, Span};
 
@@ -15,9 +15,12 @@ pub struct TypeChecker {
     const_types: BTreeMap<String, HirType>,
     struct_fields: BTreeMap<String, BTreeMap<String, HirType>>,
     enum_variants: BTreeMap<String, BTreeMap<String, Vec<HirType>>>,
+    trait_impls: BTreeMap<String, BTreeSet<String>>,
+    impl_methods: BTreeMap<(String, String), (Vec<HirType>, Option<HirType>)>,
     constraint_names: BTreeMap<String, ()>,
     branch_signatures: BTreeMap<String, Vec<HirType>>,
-    function_signatures: BTreeMap<String, (Vec<HirType>, Option<HirType>)>,
+    function_signatures: BTreeMap<String, (Vec<HirTypeParam>, Vec<HirType>, Option<HirType>)>,
+    active_type_params: BTreeSet<String>,
     local_vars: BTreeMap<String, HirType>,
     temporal_param: Option<String>,
     errors: Vec<Diagnostic>,
@@ -36,14 +39,26 @@ impl TypeChecker {
         res_map.insert("Err".to_string(), vec![HirType::Any]);
         enum_variants.insert("Result".to_string(), res_map);
 
+        let mut trait_impls = BTreeMap::new();
+        for prim in ["Int", "Float", "Bool", "String"] {
+            let mut set = BTreeSet::new();
+            for tr in ["Reversible", "Hashable", "Eq", "Ord", "Display"] {
+                set.insert(tr.to_string());
+            }
+            trait_impls.insert(prim.to_string(), set);
+        }
+
         Self {
             state_types: BTreeMap::new(),
             const_types: BTreeMap::new(),
             struct_fields: BTreeMap::new(),
             enum_variants,
+            trait_impls,
+            impl_methods: BTreeMap::new(),
             constraint_names: BTreeMap::new(),
             branch_signatures: BTreeMap::new(),
             function_signatures: BTreeMap::new(),
+            active_type_params: BTreeSet::new(),
             local_vars: BTreeMap::new(),
             temporal_param: None,
             errors: Vec::new(),
@@ -80,8 +95,25 @@ impl TypeChecker {
         }
         for func in &hir.functions {
             let param_types = func.params.iter().map(|p| p.ty.clone()).collect();
-            self.function_signatures
-                .insert(func.name.clone(), (param_types, func.return_type.clone()));
+            self.function_signatures.insert(
+                func.name.clone(),
+                (func.type_params.clone(), param_types, func.return_type.clone()),
+            );
+        }
+        for im in &hir.impls {
+            if let Some(tn) = &im.trait_name {
+                self.trait_impls
+                    .entry(im.target_type.clone())
+                    .or_default()
+                    .insert(tn.clone());
+            }
+            for m in &im.methods {
+                let param_types = m.params.iter().map(|p| p.ty.clone()).collect();
+                self.impl_methods.insert(
+                    (im.target_type.clone(), m.name.clone()),
+                    (param_types, m.return_type.clone()),
+                );
+            }
         }
 
         for state in &hir.states {
@@ -98,6 +130,9 @@ impl TypeChecker {
         }
         for func in &hir.functions {
             self.check_function(func)?;
+        }
+        for im in &hir.impls {
+            self.check_impl(im)?;
         }
         for test in &hir.tests {
             self.check_test(test)?;
@@ -175,6 +210,10 @@ impl TypeChecker {
     }
 
     fn check_function(&mut self, func: &HirFunction) -> Result<(), Vec<Diagnostic>> {
+        let saved_tp = self.active_type_params.clone();
+        for tp in &func.type_params {
+            self.active_type_params.insert(tp.name.clone());
+        }
         for param in &func.params {
             self.local_vars.insert(param.name.clone(), param.ty.clone());
         }
@@ -184,6 +223,14 @@ impl TypeChecker {
         }
         for param in &func.params {
             self.local_vars.remove(&param.name);
+        }
+        self.active_type_params = saved_tp;
+        Ok(())
+    }
+
+    fn check_impl(&mut self, im: &HirImpl) -> Result<(), Vec<Diagnostic>> {
+        for m in &im.methods {
+            self.check_function(m)?;
         }
         Ok(())
     }
@@ -380,7 +427,7 @@ impl TypeChecker {
 
                 let func_sig = self.function_signatures.get(name).cloned();
                 let branch_sig = self.branch_signatures.get(name).cloned();
-                if let Some((param_types, ret_ty)) = func_sig {
+                if let Some((type_params, param_types, ret_ty)) = func_sig {
                     if args.len() != param_types.len() {
                         self.add_error(
                             format!(
@@ -391,13 +438,54 @@ impl TypeChecker {
                             ),
                             expr.span(),
                         );
-                    } else {
-                        for (arg, expected) in args.iter().zip(param_types.iter()) {
-                            let arg_ty = self.infer_expr(arg)?;
-                            self.unify(expected, &arg_ty, arg.span(), "function argument")?;
+                        return Ok(ret_ty.unwrap_or(HirType::Any));
+                    }
+                    let mut subst: BTreeMap<String, HirType> = BTreeMap::new();
+                    let tp_names: BTreeSet<String> =
+                        type_params.iter().map(|tp| tp.name.clone()).collect();
+                    for (arg, expected) in args.iter().zip(param_types.iter()) {
+                        let arg_ty = self.infer_expr(arg)?;
+                        if let HirType::Custom(cname) = expected {
+                            if tp_names.contains(cname) {
+                                if let Some(prev) = subst.get(cname) {
+                                    self.unify(prev, &arg_ty, arg.span(), "generic argument")?;
+                                } else {
+                                    subst.insert(cname.clone(), arg_ty);
+                                }
+                                continue;
+                            }
+                        }
+                        self.unify(expected, &arg_ty, arg.span(), "function argument")?;
+                    }
+                    for tp in &type_params {
+                        if let Some(concrete) = subst.get(&tp.name) {
+                            let cname = concrete.to_string();
+                            for bound in &tp.bounds {
+                                let has_impl = self
+                                    .trait_impls
+                                    .get(&cname)
+                                    .map(|s| s.contains(bound))
+                                    .unwrap_or(false);
+                                if !has_impl {
+                                    self.add_error(
+                                        format!(
+                                            "Type `{}` does not implement trait `{}` required by `{}`",
+                                            cname, bound, name
+                                        ),
+                                        expr.span(),
+                                    );
+                                }
+                            }
                         }
                     }
-                    Ok(ret_ty.unwrap_or(HirType::Any))
+                    let resolved_ret = match ret_ty {
+                        Some(HirType::Custom(ref rname)) if subst.contains_key(rname) => {
+                            subst[rname].clone()
+                        }
+                        Some(t) => t,
+                        None => HirType::Any,
+                    };
+                    Ok(resolved_ret)
                 } else if let Some(param_types) = branch_sig {
                     if args.len() != param_types.len() {
                         self.add_error(
@@ -474,6 +562,49 @@ impl TypeChecker {
                     }
                 }
                 Ok(HirType::Any)
+            }
+            HirExpr::MethodCall {
+                receiver,
+                method,
+                args,
+                span,
+            } => {
+                let rec_ty = self.infer_expr(receiver)?;
+                match method.as_str() {
+                    "len" => return Ok(HirType::Int),
+                    "to_string" => return Ok(HirType::String),
+                    "is_some" | "is_none" | "is_ok" | "is_err" => return Ok(HirType::Bool),
+                    _ => {}
+                }
+                let type_name = rec_ty.to_string();
+                if let Some((param_types, ret_ty)) =
+                    self.impl_methods.get(&(type_name.clone(), method.clone())).cloned()
+                {
+                    let non_self_params: Vec<_> = param_types.into_iter().skip(1).collect();
+                    if args.len() != non_self_params.len() {
+                        self.add_error(
+                            format!(
+                                "Method '{}::{}' expects {} arguments, got {}",
+                                type_name,
+                                method,
+                                non_self_params.len(),
+                                args.len()
+                            ),
+                            *span,
+                        );
+                    } else {
+                        for (a, exp) in args.iter().zip(non_self_params.iter()) {
+                            let act = self.infer_expr(a)?;
+                            self.unify(exp, &act, a.span(), "method argument")?;
+                        }
+                    }
+                    Ok(ret_ty.unwrap_or(HirType::Any))
+                } else {
+                    for a in args {
+                        let _ = self.infer_expr(a)?;
+                    }
+                    Ok(HirType::Any)
+                }
             }
             HirExpr::Index { base, index, span } => {
                 let base_ty = self.infer_expr(base)?;
@@ -725,7 +856,9 @@ impl TypeChecker {
                 ta.len() == tb.len()
                     && ta.iter().zip(tb.iter()).all(|(x, y)| self.types_equal(x, y))
             }
-            (HirType::Custom(a), HirType::Custom(b)) => a == b,
+            (HirType::Custom(a), HirType::Custom(b)) => {
+                a == b || self.active_type_params.contains(a) || self.active_type_params.contains(b)
+            }
             _ => false,
         }
     }
@@ -741,6 +874,7 @@ impl ExprSpan for HirExpr {
             HirExpr::TemporalAccess(ta) => ta.span,
             HirExpr::StructInit { span, .. }
             | HirExpr::FieldAccess { span, .. }
+            | HirExpr::MethodCall { span, .. }
             | HirExpr::Index { span, .. }
             | HirExpr::VariantConstruct { span, .. }
             | HirExpr::Match { span, .. } => *span,

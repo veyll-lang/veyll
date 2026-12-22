@@ -16,6 +16,8 @@ pub struct HirModule {
     pub consts: Vec<HirConst>,
     pub structs: Vec<HirStruct>,
     pub enums: Vec<HirEnum>,
+    pub traits: Vec<HirTrait>,
+    pub impls: Vec<HirImpl>,
     pub constraints: Vec<HirConstraint>,
     pub branches: Vec<HirBranch>,
     pub functions: Vec<HirFunction>,
@@ -23,9 +25,16 @@ pub struct HirModule {
     pub span: Span,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HirTypeParam {
+    pub name: String,
+    pub bounds: Vec<String>,
+}
+
 /// Resolved state declaration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HirState {
+    pub doc: Vec<String>,
     pub name: String,
     pub temporal_param: String,
     pub ty: HirType,
@@ -36,6 +45,7 @@ pub struct HirState {
 /// Resolved constant declaration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HirConst {
+    pub doc: Vec<String>,
     pub name: String,
     pub ty: HirType,
     pub value: HirExpr,
@@ -45,8 +55,9 @@ pub struct HirConst {
 /// Resolved struct declaration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HirStruct {
+    pub doc: Vec<String>,
     pub name: String,
-    pub type_params: Vec<String>,
+    pub type_params: Vec<HirTypeParam>,
     pub fields: Vec<HirField>,
     pub span: Span,
 }
@@ -61,9 +72,36 @@ pub struct HirField {
 /// Resolved enum declaration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HirEnum {
+    pub doc: Vec<String>,
     pub name: String,
-    pub type_params: Vec<String>,
+    pub type_params: Vec<HirTypeParam>,
     pub variants: Vec<HirVariant>,
+    pub span: Span,
+}
+
+/// Resolved trait declaration.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HirTrait {
+    pub doc: Vec<String>,
+    pub name: String,
+    pub methods: Vec<HirTraitMethod>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HirTraitMethod {
+    pub name: String,
+    pub params: Vec<HirParam>,
+    pub return_type: Option<HirType>,
+    pub span: Span,
+}
+
+/// Resolved impl block.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HirImpl {
+    pub trait_name: Option<String>,
+    pub target_type: String,
+    pub methods: Vec<HirFunction>,
     pub span: Span,
 }
 
@@ -77,6 +115,7 @@ pub struct HirVariant {
 /// Resolved constraint or invariant declaration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HirConstraint {
+    pub doc: Vec<String>,
     pub name: String,
     pub is_invariant: bool,
     pub quantifier: Quantifier,
@@ -89,6 +128,7 @@ pub struct HirConstraint {
 /// Resolved branch declaration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HirBranch {
+    pub doc: Vec<String>,
     pub name: String,
     pub params: Vec<HirParam>,
     pub arms: Vec<HirBranchArm>,
@@ -124,8 +164,9 @@ pub struct HirTransition {
 /// Resolved function.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HirFunction {
+    pub doc: Vec<String>,
     pub name: String,
-    pub type_params: Vec<String>,
+    pub type_params: Vec<HirTypeParam>,
     pub params: Vec<HirParam>,
     pub return_type: Option<HirType>,
     pub body: HirBlock,
@@ -212,6 +253,12 @@ pub enum HirExpr {
     FieldAccess {
         base: Box<HirExpr>,
         field: String,
+        span: Span,
+    },
+    MethodCall {
+        receiver: Box<HirExpr>,
+        method: String,
+        args: Vec<HirExpr>,
         span: Span,
     },
     Index {
@@ -433,5 +480,39 @@ test t1 {
         let unindexed_state = "state X(t) : Int = 1\nconstraint C { forall t: X >= 0 }\n";
         let p3 = parse_file(FileId::new(0), unindexed_state);
         assert!(lower_module(p3.module).is_err());
+    }
+
+    #[test]
+    fn test_lower_v05_traits_generics_and_bound_errors() {
+        let ok_src = r#"
+struct Entry { amount: Int }
+trait Summarize { fn value(self) : Int }
+impl Summarize for Entry {
+  fn value(self) : Int { return self.amount }
+}
+fn same<T: Eq>(a: T, b: T) : Bool { return a == b }
+fn main() {
+  let e = Entry { amount: 10 }
+  let x = e.value()
+  let b = same(x, 10)
+}
+"#;
+        let p = parse_file(FileId::new(0), ok_src);
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        assert!(lower_module(p.module).is_ok());
+
+        // Calling `same` with `Entry` (which does not impl `Eq`) must fail bound check
+        let bad_bound = r#"
+struct Entry { amount: Int }
+fn same<T: Eq>(a: T, b: T) : Bool { return a == b }
+fn main() {
+  let a = Entry { amount: 1 }
+  let b = Entry { amount: 1 }
+  same(a, b)
+}
+"#;
+        let p2 = parse_file(FileId::new(0), bad_bound);
+        assert!(p2.errors.is_empty());
+        assert!(lower_module(p2.module).is_err());
     }
 }

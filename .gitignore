@@ -1,5 +1,5 @@
 /target/
-/.veyll-cache/
+**/.veyll-cache/
 **/*.rs.bk
 *.vyl.hir.json
 *.vyltrace

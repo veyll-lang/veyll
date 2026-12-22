@@ -36,6 +36,11 @@ pub enum Token {
     While,
     Test,
     As,
+    Trait,
+    Impl,
+
+    // Doc comment
+    DocComment(String),
 
     // Types
     IntType,
@@ -122,6 +127,9 @@ impl fmt::Display for Token {
             Token::While => write!(f, "while"),
             Token::Test => write!(f, "test"),
             Token::As => write!(f, "as"),
+            Token::Trait => write!(f, "trait"),
+            Token::Impl => write!(f, "impl"),
+            Token::DocComment(s) => write!(f, "///{}", s),
             Token::IntType => write!(f, "Int"),
             Token::FloatType => write!(f, "Float"),
             Token::BoolType => write!(f, "Bool"),
@@ -241,6 +249,19 @@ impl Lexer {
 
         // Single-character tokens
         match c {
+            '/' if self.peek_char() == '/' && self.peek_char_at(2) == '/' => {
+                self.advance(); // /
+                self.advance(); // /
+                self.advance(); // /
+                let mut text = String::new();
+                while !self.is_at_end() && self.current_char() != '\n' {
+                    let ch = self.advance();
+                    if ch != '\r' {
+                        text.push(ch);
+                    }
+                }
+                Ok(Token::DocComment(text.trim().to_string()))
+            }
             '+' => { self.advance(); Ok(Token::Plus) }
             '-' => { self.advance(); Ok(Token::Minus) }
             '*' => { self.advance(); Ok(Token::Star) }
@@ -346,6 +367,8 @@ impl Lexer {
             "while" => Token::While,
             "test" => Token::Test,
             "as" => Token::As,
+            "trait" => Token::Trait,
+            "impl" => Token::Impl,
             "Int" => Token::IntType,
             "Float" => Token::FloatType,
             "Bool" => Token::BoolType,
@@ -370,8 +393,8 @@ impl Lexer {
             let c = self.current_char();
             if c.is_whitespace() {
                 self.advance();
-            } else if c == '/' && self.peek_char() == '/' {
-                // Line comment
+            } else if c == '/' && self.peek_char() == '/' && self.peek_char_at(2) != '/' {
+                // Regular line comment (preserve /// doc comments as tokens)
                 while !self.is_at_end() && self.current_char() != '\n' {
                     self.advance();
                 }
@@ -399,6 +422,10 @@ impl Lexer {
 
     fn peek_char(&self) -> char {
         self.char_indices.get(self.pos + 1).map(|(_, c)| *c).unwrap_or('\0')
+    }
+
+    fn peek_char_at(&self, offset: usize) -> char {
+        self.char_indices.get(self.pos + offset).map(|(_, c)| *c).unwrap_or('\0')
     }
 
     fn advance(&mut self) -> char {

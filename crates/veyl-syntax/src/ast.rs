@@ -21,6 +21,8 @@ pub enum Item {
     Const(ConstDecl),
     Struct(StructDecl),
     Enum(EnumDecl),
+    Trait(TraitDecl),
+    Impl(ImplDecl),
     Constraint(ConstraintDecl),
     Branch(BranchDecl),
     Function(FunctionDecl),
@@ -45,10 +47,17 @@ pub struct UseDecl {
     pub span: Span,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TypeParam {
+    pub name: Ident,
+    pub bounds: Vec<Ident>,
+}
+
 /// State declaration: `state Name(t) : Type = initial_value`
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StateDecl {
     pub is_pub: bool,
+    pub doc: Vec<String>,
     pub name: Ident,
     pub temporal_param: Ident,
     pub ty: Type,
@@ -60,6 +69,7 @@ pub struct StateDecl {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConstDecl {
     pub is_pub: bool,
+    pub doc: Vec<String>,
     pub name: Ident,
     pub ty: Type,
     pub value: Expr,
@@ -70,8 +80,9 @@ pub struct ConstDecl {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StructDecl {
     pub is_pub: bool,
+    pub doc: Vec<String>,
     pub name: Ident,
-    pub type_params: Vec<Ident>,
+    pub type_params: Vec<TypeParam>,
     pub fields: Vec<StructField>,
     pub span: Span,
 }
@@ -87,9 +98,38 @@ pub struct StructField {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EnumDecl {
     pub is_pub: bool,
+    pub doc: Vec<String>,
     pub name: Ident,
-    pub type_params: Vec<Ident>,
+    pub type_params: Vec<TypeParam>,
     pub variants: Vec<EnumVariant>,
+    pub span: Span,
+}
+
+/// Trait declaration: `trait Name { fn m(self, x: Int) : Int }`
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TraitDecl {
+    pub is_pub: bool,
+    pub doc: Vec<String>,
+    pub name: Ident,
+    pub methods: Vec<TraitMethod>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TraitMethod {
+    pub name: Ident,
+    pub params: Vec<Param>,
+    pub return_type: Option<Type>,
+    pub span: Span,
+}
+
+/// Impl block: `impl Trait for Type { ... }` or `impl Type { ... }`
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImplDecl {
+    pub doc: Vec<String>,
+    pub trait_name: Option<Ident>,
+    pub target_type: Ident,
+    pub methods: Vec<FunctionDecl>,
     pub span: Span,
 }
 
@@ -104,6 +144,7 @@ pub struct EnumVariant {
 /// `constraint Name { forall t [in a..b]: Expr }` or `invariant Name { forall t: Expr }`
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConstraintDecl {
+    pub doc: Vec<String>,
     pub name: Ident,
     pub is_invariant: bool,
     pub quantifier: Quantifier,
@@ -117,6 +158,7 @@ pub struct ConstraintDecl {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BranchDecl {
     pub is_pub: bool,
+    pub doc: Vec<String>,
     pub name: Ident,
     pub params: Vec<Param>,
     pub arms: Vec<BranchArm>,
@@ -149,8 +191,9 @@ pub struct Transition {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FunctionDecl {
     pub is_pub: bool,
+    pub doc: Vec<String>,
     pub name: Ident,
-    pub type_params: Vec<Ident>,
+    pub type_params: Vec<TypeParam>,
     pub params: Vec<Param>,
     pub return_type: Option<Type>,
     pub body: Block,
@@ -240,6 +283,12 @@ pub enum Expr {
     FieldAccess {
         base: Box<Expr>,
         field: Ident,
+        span: Span,
+    },
+    MethodCall {
+        receiver: Box<Expr>,
+        method: Ident,
+        args: Vec<Expr>,
         span: Span,
     },
     Index {

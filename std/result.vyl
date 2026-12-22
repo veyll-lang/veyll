@@ -1,0 +1,14 @@
+/// Veyll std::result — Result<T, E> temporal helpers
+
+/// Unwrap a Result<Int, String> or return a default fallback value.
+pub fn unwrap_or_err_int(res: Result<Int, String>, fallback: Int) : Int {
+  return match res {
+    Result::Ok(v) => v,
+    Result::Err(_) => fallback,
+  }
+}
+
+/// Return true if the Result is Ok.
+pub fn is_ok_res(res: Result<Int, String>) : Bool {
+  return res.is_ok()
+}

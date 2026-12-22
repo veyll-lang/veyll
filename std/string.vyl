@@ -1,0 +1,11 @@
+/// Veyll std::string — Deterministic string utilities
+
+/// Return true when the string has zero bytes.
+pub fn is_empty_str(s: String) : Bool {
+  return s.len() == 0
+}
+
+/// Concatenate two strings with a separator.
+pub fn concat_with(a: String, sep: String, b: String) : String {
+  return a + sep + b
+}
