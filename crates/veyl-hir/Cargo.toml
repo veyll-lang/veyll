@@ -1,0 +1,14 @@
+[package]
+name = "veyl-hir"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+description = "High-level IR, name resolution, and temporal type checker for Veyll"
+
+[dependencies]
+veyl-syntax = { path = "../veyl-syntax" }
+veyl-diag = { path = "../veyl-diag" }
+thiserror = { workspace = true }
+serde = { workspace = true }
+indexmap = { workspace = true }

@@ -1,0 +1,940 @@
+//! veylc — Veyll compiler library & driver.
+
+use std::io::Write;
+use std::path::Path;
+use termcolor::{Color, ColorChoice, ColorSpec, StandardStream, WriteColor};
+use veyl_diag::render::{render_summary, render_timeline_status};
+use veyl_diag::{codes, Diagnostic, StatusMarker};
+use veyl_hir::{
+    module_loader::load_project_module, BranchKind, HirBinaryOp, HirExpr, HirLiteral, HirModule,
+    HirTemporalIndex, HirUnaryOp, Quantifier,
+};
+use veyl_runtime::{Timeline, TimelineId, TimelineVM};
+use veyl_solver::{run_module_tests, solve_module, ConvergedBranch, PrunedBranch, SolveResult, TestOutcome};
+use veyl_syntax::ast::{
+    BinaryOp, BranchDecl, ConstraintDecl, Expr, FunctionDecl, Item, Literal, Pattern, Stmt,
+    TemporalIndex, UnaryOp,
+};
+use veyl_syntax::span::{FileId, Span};
+use veyl_syntax::parse_file;
+
+/// Compile a `.vyl` file (resolving `mod` / `use` imports) and return the lowered, type-checked HIR module.
+pub fn compile_file(path: &Path) -> Result<HirModule, Vec<Diagnostic>> {
+    let (hir, _source_map) = load_project_module(path)?;
+    Ok(hir)
+}
+
+/// Run all `test Name { ... }` blocks in a `.vyl` file.
+pub fn test_file(path: &Path) -> Result<Vec<TestOutcome>, Vec<Diagnostic>> {
+    let hir = compile_file(path)?;
+    run_module_tests(&hir)
+}
+
+/// Emit HIR as formatted JSON.
+pub fn emit_ir(path: &Path) -> Result<String, Vec<Diagnostic>> {
+    let hir = compile_file(path)?;
+    serde_json::to_string_pretty(&hir)
+        .map_err(|e| vec![Diagnostic::error(format!("Failed to serialize IR: {}", e), Span::default())])
+}
+
+/// Check a `.vyl` file (parse, type-check, verify temporal constraints).
+pub fn check_file(
+    path: &Path,
+    timeline_filter: Option<u64>,
+    json_output: bool,
+) -> Result<CheckResult, Vec<Diagnostic>> {
+    let hir = compile_file(path)?;
+    let solve_result = solve_module(&hir)?;
+
+    Ok(CheckResult {
+        file_path: path.display().to_string(),
+        hir,
+        solve_result,
+        timeline_filter,
+        json_output,
+    })
+}
+
+/// Result of checking a `.vyl` file.
+pub struct CheckResult {
+    pub file_path: String,
+    pub hir: HirModule,
+    pub solve_result: SolveResult,
+    pub timeline_filter: Option<u64>,
+    pub json_output: bool,
+}
+
+impl CheckResult {
+    pub fn render(&self) -> std::io::Result<()> {
+        if self.json_output {
+            self.render_json()
+        } else {
+            self.render_human()
+        }
+    }
+
+    fn render_human(&self) -> std::io::Result<()> {
+        let mut stdout = StandardStream::stdout(ColorChoice::Always);
+
+        writeln!(stdout, "\n  VEYLL 0.2.0 · temporal constraint verifier\n")?;
+
+        let constraint_summary = if self.hir.constraints.is_empty() {
+            "no constraints".to_string()
+        } else {
+            let names: Vec<&str> = self.hir.constraints.iter().map(|c| c.name.as_str()).collect();
+            format!("{} satisfied", names.join(", "))
+        };
+
+        struct Row {
+            id: u64,
+            end_tick: i64,
+            marker: StatusMarker,
+            label: &'static str,
+            detail: String,
+        }
+
+        let mut rows: Vec<Row> = Vec::new();
+        let mut valid_count = 0usize;
+        let mut pruned_count = 0usize;
+
+        for (timeline_id, timeline) in &self.solve_result.timelines {
+            if let Some(filter) = self.timeline_filter {
+                if timeline_id.0 != filter {
+                    continue;
+                }
+            }
+            valid_count += 1;
+            let max_t = timeline.store.max_tick();
+            if self.is_converged(timeline_id) {
+                let hash = timeline.store.get_hash(max_t);
+                rows.push(Row {
+                    id: timeline_id.0,
+                    end_tick: max_t,
+                    marker: StatusMarker::Converged,
+                    label: "CONVERGED",
+                    detail: format!("→ state hash {}", hash.short()),
+                });
+            } else {
+                rows.push(Row {
+                    id: timeline_id.0,
+                    end_tick: max_t,
+                    marker: StatusMarker::Satisfied,
+                    label: "VERIFIED",
+                    detail: format!("({})", constraint_summary),
+                });
+            }
+        }
+
+        for pruned in &self.solve_result.pruned {
+            if let Some(filter) = self.timeline_filter {
+                if pruned.timeline_id.0 != filter {
+                    continue;
+                }
+            }
+            pruned_count += 1;
+            rows.push(Row {
+                id: pruned.timeline_id.0,
+                end_tick: pruned.violation_tick,
+                marker: StatusMarker::Violated,
+                label: "PRUNED",
+                detail: format!(
+                    "constraint `{}` violated at t={:02} (got {})",
+                    pruned.constraint_name, pruned.violation_tick, pruned.violation_value
+                ),
+            });
+        }
+
+        rows.sort_by_key(|r| r.id);
+        let total = rows.len();
+        for (idx, row) in rows.iter().enumerate() {
+            render_timeline_status(
+                &mut stdout,
+                row.id,
+                0,
+                row.end_tick,
+                row.marker,
+                row.label,
+                &row.detail,
+                true,
+                idx + 1 == total,
+            )?;
+        }
+
+        render_summary(&mut stdout, valid_count, pruned_count, &self.file_path)?;
+        Ok(())
+    }
+
+    fn render_json(&self) -> std::io::Result<()> {
+        use serde_json::json;
+
+        let output = json!({
+            "file": self.file_path,
+            "valid_timelines": self.solve_result.timelines.len(),
+            "pruned_timelines": self.solve_result.pruned.len(),
+            "converged_timelines": self.solve_result.converged.len(),
+            "timelines": self.solve_result.timelines.iter().map(|(id, tl)| {
+                let max_t = tl.store.max_tick();
+                let hash = tl.store.get_hash(max_t);
+                json!({
+                    "id": id.0,
+                    "ticks": max_t,
+                    "state_hash": hash.to_string(),
+                    "short_hash": hash.short(),
+                    "status": if self.is_converged(id) { "converged" } else { "verified" },
+                })
+            }).collect::<Vec<_>>(),
+            "pruned": self.solve_result.pruned.iter().map(|p| json!({
+                "timeline_id": p.timeline_id.0,
+                "constraint": p.constraint_name,
+                "violation_tick": p.violation_tick,
+                "value": p.violation_value,
+            })).collect::<Vec<_>>(),
+            "converged": self.solve_result.converged.iter().map(|c| json!({
+                "from": c.from.0,
+                "into": c.into.0,
+                "at_tick": c.at_tick,
+                "state_hash": c.state_hash.to_string(),
+            })).collect::<Vec<_>>(),
+        });
+
+        println!("{}", serde_json::to_string_pretty(&output).unwrap());
+        Ok(())
+    }
+
+    fn is_converged(&self, timeline_id: &TimelineId) -> bool {
+        self.solve_result.converged.iter().any(|c| &c.from == timeline_id)
+    }
+}
+
+/// Run a `.vyl` file (execute valid timelines deterministically, or replay from a state hash).
+pub fn run_file(path: &Path, replay_hash: Option<String>) -> Result<RunResult, Vec<Diagnostic>> {
+    let hir = compile_file(path)?;
+    let solve_result = solve_module(&hir)?;
+    let vm = TimelineVM::from_timelines(solve_result.timelines.clone());
+
+    if let Some(query) = replay_hash {
+        let (replayed, tick) = vm.replay_by_query(&query).map_err(|msg| {
+            vec![Diagnostic::error(msg, Span::default()).with_code(codes::REPLAY_HASH_MISMATCH)]
+        })?;
+        return Ok(RunResult {
+            timelines: vec![replayed],
+            replayed_tick: Some(tick),
+        });
+    }
+
+    let timelines = solve_result.timelines.into_values().collect();
+    Ok(RunResult {
+        timelines,
+        replayed_tick: None,
+    })
+}
+
+/// Result of running a `.vyl` file.
+pub struct RunResult {
+    pub timelines: Vec<Timeline>,
+    pub replayed_tick: Option<i64>,
+}
+
+impl RunResult {
+    pub fn render(&self) -> std::io::Result<()> {
+        let mut stdout = StandardStream::stdout(ColorChoice::Always);
+
+        if let Some(tick) = self.replayed_tick {
+            writeln!(stdout, "\n  VEYLL 0.2.0 · deterministic replay (at t={:02})\n", tick)?;
+        } else {
+            writeln!(stdout, "\n  VEYLL 0.2.0 · deterministic execution\n")?;
+        }
+
+        let total = self.timelines.len();
+        for (idx, timeline) in self.timelines.iter().enumerate() {
+            let max_t = timeline.store.max_tick();
+            let hash = timeline.store.get_hash(max_t);
+            let branch_char = if idx + 1 == total { "└─" } else { "├─" };
+            writeln!(
+                stdout,
+                "  {} timeline #{:02}  [t=0 → t={:02}]   {} VERIFIED   state hash {} ({})",
+                branch_char,
+                timeline.id.0,
+                max_t,
+                StatusMarker::Satisfied.as_str(),
+                hash.short(),
+                hash
+            )?;
+        }
+
+        writeln!(stdout)?;
+        Ok(())
+    }
+}
+
+/// Trace a `.vyl` file (print ASCII timeline branch graph with constraint planes and diffs).
+pub fn trace_file(path: &Path) -> Result<TraceResult, Vec<Diagnostic>> {
+    let hir = compile_file(path)?;
+    let solve_result = solve_module(&hir)?;
+
+    Ok(TraceResult { hir, solve_result })
+}
+
+/// Result of tracing a `.vyl` file.
+pub struct TraceResult {
+    pub hir: HirModule,
+    pub solve_result: SolveResult,
+}
+
+impl TraceResult {
+    pub fn render(&self) -> std::io::Result<()> {
+        let mut stdout = StandardStream::stdout(ColorChoice::Always);
+
+        let mut spec = ColorSpec::new();
+        spec.set_fg(Some(Color::Magenta));
+        spec.set_bold(true);
+        stdout.set_color(&spec)?;
+        writeln!(stdout, "\n  VEYLL 0.2.0 · temporal trace")?;
+        stdout.reset()?;
+        writeln!(stdout)?;
+
+        self.render_branch_graph(&mut stdout)?;
+        writeln!(stdout)?;
+        Ok(())
+    }
+
+    fn render_branch_graph(&self, stdout: &mut StandardStream) -> std::io::Result<()> {
+        for (timeline_id, timeline) in &self.solve_result.timelines {
+            let is_converged = self
+                .solve_result
+                .converged
+                .iter()
+                .any(|c| &c.from == timeline_id);
+
+            let marker = if is_converged {
+                StatusMarker::Converged
+            } else {
+                StatusMarker::Satisfied
+            };
+
+            let mut spec = ColorSpec::new();
+            if is_converged {
+                spec.set_fg(Some(Color::Cyan));
+            } else {
+                spec.set_fg(Some(Color::Green));
+            }
+            spec.set_bold(true);
+            stdout.set_color(&spec)?;
+            write!(stdout, "  {} ", marker.as_str())?;
+            stdout.reset()?;
+
+            let max_t = timeline.store.max_tick();
+            let hash = timeline.store.get_hash(max_t);
+            writeln!(
+                stdout,
+                "timeline #{:02}  [t=0 → t={:02}]  state hash {}",
+                timeline_id.0,
+                max_t,
+                hash.short()
+            )?;
+
+            // Step-by-step reversible state diffs
+            for tick in 0..=max_t {
+                let event_label = timeline
+                    .branch_history
+                    .iter()
+                    .find(|ev| ev.tick == tick)
+                    .map(|ev| {
+                        let kind = match ev.arm_kind {
+                            BranchKind::Commit => "commit",
+                            BranchKind::Revert => "revert",
+                        };
+                        format!(" ({}::{})", ev.branch_name, kind)
+                    })
+                    .unwrap_or_else(|| " (init)".to_string());
+
+                if tick == 0 {
+                    let vals = timeline.store.get_all_at_tick(0);
+                    let summary: Vec<String> =
+                        vals.iter().map(|(k, v)| format!("{}={}", k, v)).collect();
+                    writeln!(stdout, "    ├─ t={:02}{}  {}", tick, event_label, summary.join(", "))?;
+                } else {
+                    let diffs = timeline.store.diff(tick - 1, tick);
+                    let diff_str = if diffs.is_empty() {
+                        "no state change (reversible)".to_string()
+                    } else {
+                        diffs
+                            .iter()
+                            .map(|(name, old, new)| {
+                                let old_s = old
+                                    .as_ref()
+                                    .map(|v| v.to_string())
+                                    .unwrap_or_else(|| "_".to_string());
+                                let new_s = new
+                                    .as_ref()
+                                    .map(|v| v.to_string())
+                                    .unwrap_or_else(|| "_".to_string());
+                                format!("{}: {} → {}", name, old_s, new_s)
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    };
+                    let prefix = if tick == max_t { "└─" } else { "├─" };
+                    writeln!(stdout, "    {} t={:02}{}  {}", prefix, tick, event_label, diff_str)?;
+                }
+            }
+        }
+
+        self.render_constraint_planes(stdout)?;
+
+        for pruned in &self.solve_result.pruned {
+            self.render_pruned_branch(stdout, pruned)?;
+        }
+
+        for converged in &self.solve_result.converged {
+            self.render_converged_branch(stdout, converged)?;
+        }
+
+        Ok(())
+    }
+
+    fn render_constraint_planes(&self, stdout: &mut StandardStream) -> std::io::Result<()> {
+        if self.hir.constraints.is_empty() {
+            return Ok(());
+        }
+        let mut spec = ColorSpec::new();
+        spec.set_fg(Some(Color::Yellow));
+        stdout.set_color(&spec)?;
+        writeln!(stdout, "\n  ─── constraint planes ───")?;
+        stdout.reset()?;
+
+        for constraint in &self.hir.constraints {
+            let q = match constraint.quantifier {
+                Quantifier::Forall => "∀",
+                Quantifier::Exists => "∃",
+            };
+            writeln!(
+                stdout,
+                "    │  {}  {} {}: {}",
+                constraint.name,
+                q,
+                constraint.temporal_param,
+                format_hir_expr(&constraint.body)
+            )?;
+        }
+        Ok(())
+    }
+
+    fn render_pruned_branch(
+        &self,
+        stdout: &mut StandardStream,
+        pruned: &PrunedBranch,
+    ) -> std::io::Result<()> {
+        let mut spec = ColorSpec::new();
+        spec.set_fg(Some(Color::Red));
+        spec.set_bold(true);
+        stdout.set_color(&spec)?;
+        writeln!(
+            stdout,
+            "  {} PRUNED     timeline #{:02}  constraint `{}` violated at t={:02} (got {})",
+            StatusMarker::Violated.as_str(),
+            pruned.timeline_id.0,
+            pruned.constraint_name,
+            pruned.violation_tick,
+            pruned.violation_value
+        )?;
+        stdout.reset()?;
+        Ok(())
+    }
+
+    fn render_converged_branch(
+        &self,
+        stdout: &mut StandardStream,
+        converged: &ConvergedBranch,
+    ) -> std::io::Result<()> {
+        let mut spec = ColorSpec::new();
+        spec.set_fg(Some(Color::Cyan));
+        spec.set_bold(true);
+        stdout.set_color(&spec)?;
+        writeln!(
+            stdout,
+            "  {} CONVERGED  timeline #{:02} → #{:02}  at t={:02}  state hash {}",
+            StatusMarker::Converged.as_str(),
+            converged.from.0,
+            converged.into.0,
+            converged.at_tick,
+            converged.state_hash.short()
+        )?;
+        stdout.reset()?;
+        Ok(())
+    }
+}
+
+fn format_hir_expr(expr: &HirExpr) -> String {
+    match expr {
+        HirExpr::Literal(l) => match l {
+            HirLiteral::Int(i) => i.to_string(),
+            HirLiteral::Float(f) => f.to_string(),
+            HirLiteral::Bool(b) => b.to_string(),
+            HirLiteral::String(s) => format!("\"{}\"", s),
+        },
+        HirExpr::Var(v) => v.clone(),
+        HirExpr::TemporalAccess(ta) => format!("{}({})", ta.base, format_hir_index(&ta.index)),
+        HirExpr::Binary(op, l, r) => {
+            let op_s = match op {
+                HirBinaryOp::Add => "+",
+                HirBinaryOp::Sub => "-",
+                HirBinaryOp::Mul => "*",
+                HirBinaryOp::Div => "/",
+                HirBinaryOp::Mod => "%",
+                HirBinaryOp::Eq => "==",
+                HirBinaryOp::Ne => "!=",
+                HirBinaryOp::Lt => "<",
+                HirBinaryOp::Le => "<=",
+                HirBinaryOp::Gt => ">",
+                HirBinaryOp::Ge => ">=",
+                HirBinaryOp::And => "&&",
+                HirBinaryOp::Or => "||",
+            };
+            format!("{} {} {}", format_hir_expr(l), op_s, format_hir_expr(r))
+        }
+        HirExpr::Unary(op, e) => match op {
+            HirUnaryOp::Neg => format!("-{}", format_hir_expr(e)),
+            HirUnaryOp::Not => format!("!{}", format_hir_expr(e)),
+        },
+        HirExpr::Call(name, args) => {
+            let args_s: Vec<String> = args.iter().map(format_hir_expr).collect();
+            format!("{}({})", name, args_s.join(", "))
+        }
+        HirExpr::Quantified(q, var, body) => {
+            let q_s = match q {
+                Quantifier::Forall => "forall",
+                Quantifier::Exists => "exists",
+            };
+            format!("{} {}: {}", q_s, var, format_hir_expr(body))
+        }
+        HirExpr::List(elems) => {
+            let s: Vec<String> = elems.iter().map(format_hir_expr).collect();
+            format!("[{}]", s.join(", "))
+        }
+        HirExpr::Tuple(elems) => {
+            let s: Vec<String> = elems.iter().map(format_hir_expr).collect();
+            format!("({})", s.join(", "))
+        }
+        HirExpr::StructInit { name, fields, .. } => {
+            let s: Vec<String> = fields
+                .iter()
+                .map(|(k, v)| format!("{}: {}", k, format_hir_expr(v)))
+                .collect();
+            format!("{} {{ {} }}", name, s.join(", "))
+        }
+        HirExpr::FieldAccess { base, field, .. } => format!("{}.{}", format_hir_expr(base), field),
+        HirExpr::Index { base, index, .. } => {
+            format!("{}[{}]", format_hir_expr(base), format_hir_expr(index))
+        }
+        HirExpr::VariantConstruct {
+            enum_name,
+            variant,
+            args,
+            ..
+        } => {
+            if args.is_empty() {
+                format!("{}::{}", enum_name, variant)
+            } else {
+                let s: Vec<String> = args.iter().map(format_hir_expr).collect();
+                format!("{}::{}({})", enum_name, variant, s.join(", "))
+            }
+        }
+        HirExpr::If { cond, .. } => format!("if {} {{ ... }}", format_hir_expr(cond)),
+        HirExpr::Match { scrutinee, .. } => format!("match {} {{ ... }}", format_hir_expr(scrutinee)),
+    }
+}
+
+fn format_hir_index(idx: &HirTemporalIndex) -> String {
+    match idx {
+        HirTemporalIndex::Var(v) => v.clone(),
+        HirTemporalIndex::Literal(i) => i.to_string(),
+        HirTemporalIndex::Add(l, r) => format!("{} + {}", format_hir_index(l), format_hir_index(r)),
+        HirTemporalIndex::Sub(l, r) => format!("{} - {}", format_hir_index(l), format_hir_index(r)),
+    }
+}
+
+/// Format a `.vyl` source string deterministically while preserving leading `//` comments.
+pub fn format_source(source: &str) -> Result<String, Vec<Diagnostic>> {
+    let parsed = parse_file(FileId::new(0), source);
+    if !parsed.errors.is_empty() {
+        return Err(parsed
+            .errors
+            .into_iter()
+            .map(|d| Diagnostic::error(d.message, d.span))
+            .collect());
+    }
+
+    // Preserve leading header comments
+    let mut header = String::new();
+    for line in source.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("//") {
+            header.push_str(trimmed);
+            header.push('\n');
+        } else if trimmed.is_empty() && !header.is_empty() {
+            break;
+        } else {
+            break;
+        }
+    }
+
+    let mut out = String::new();
+    if !header.is_empty() {
+        out.push_str(&header);
+        out.push('\n');
+    }
+
+    for (idx, item) in parsed.module.items.iter().enumerate() {
+        if idx > 0 {
+            out.push('\n');
+        }
+        let pub_prefix = |is_pub: bool| if is_pub { "pub " } else { "" };
+        match item {
+            Item::Mod(m) => {
+                out.push_str(&format!("{}mod {}\n", pub_prefix(m.is_pub), m.name.0));
+            }
+            Item::Use(u) => {
+                let p: Vec<&str> = u.path.iter().map(|i| i.0.as_str()).collect();
+                let alias = u
+                    .alias
+                    .as_ref()
+                    .map(|a| format!(" as {}", a.0))
+                    .unwrap_or_default();
+                out.push_str(&format!("{}use {}{}\n", pub_prefix(u.is_pub), p.join("::"), alias));
+            }
+            Item::State(s) => {
+                out.push_str(&format!(
+                    "{}state {}({}) : {} = {}\n",
+                    pub_prefix(s.is_pub),
+                    s.name.0,
+                    s.temporal_param.0,
+                    s.ty,
+                    format_ast_expr(&s.initial_value)
+                ));
+            }
+            Item::Const(c) => {
+                out.push_str(&format!(
+                    "{}const {} : {} = {}\n",
+                    pub_prefix(c.is_pub),
+                    c.name.0,
+                    c.ty,
+                    format_ast_expr(&c.value)
+                ));
+            }
+            Item::Struct(st) => {
+                let fields: Vec<String> = st
+                    .fields
+                    .iter()
+                    .map(|f| format!("  {}: {},\n", f.name.0, f.ty))
+                    .collect();
+                out.push_str(&format!(
+                    "{}struct {} {{\n{}}}\n",
+                    pub_prefix(st.is_pub),
+                    st.name.0,
+                    fields.join("")
+                ));
+            }
+            Item::Enum(en) => {
+                let vars: Vec<String> = en
+                    .variants
+                    .iter()
+                    .map(|v| {
+                        if v.fields.is_empty() {
+                            format!("  {},\n", v.name.0)
+                        } else {
+                            let ts: Vec<String> = v.fields.iter().map(|t| t.to_string()).collect();
+                            format!("  {}({}),\n", v.name.0, ts.join(", "))
+                        }
+                    })
+                    .collect();
+                out.push_str(&format!(
+                    "{}enum {} {{\n{}}}\n",
+                    pub_prefix(en.is_pub),
+                    en.name.0,
+                    vars.join("")
+                ));
+            }
+            Item::Constraint(c) => {
+                out.push_str(&format_constraint(c));
+            }
+            Item::Branch(b) => {
+                out.push_str(&format_branch(b));
+            }
+            Item::Function(f) => {
+                out.push_str(&format_fn(f));
+            }
+            Item::Test(t) => {
+                out.push_str(&format!("test {} {{\n{}}}\n", t.name.0, format_block_stmts(&t.body, 2)));
+            }
+            Item::Let(l) => {
+                out.push_str(&format!("let {} = {}\n", l.name.0, format_ast_expr(&l.value)));
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn format_constraint(c: &ConstraintDecl) -> String {
+    let kw = if c.is_invariant { "invariant" } else { "constraint" };
+    let q = match c.quantifier {
+        veyl_syntax::ast::Quantifier::Forall => "forall",
+        veyl_syntax::ast::Quantifier::Exists => "exists",
+    };
+    let range_s = c
+        .range
+        .as_ref()
+        .map(|(s, e)| format!(" in {}..{}", format_ast_expr(s), format_ast_expr(e)))
+        .unwrap_or_default();
+    format!(
+        "{} {} {{\n  {} {}{}: {}\n}}\n",
+        kw,
+        c.name.0,
+        q,
+        c.temporal_param.0,
+        range_s,
+        format_ast_expr(&c.body)
+    )
+}
+
+fn format_branch(b: &BranchDecl) -> String {
+    let pub_s = if b.is_pub { "pub " } else { "" };
+    let mut s = format!("{}branch {}", pub_s, b.name.0);
+    if !b.params.is_empty() {
+        let params: Vec<String> = b
+            .params
+            .iter()
+            .map(|p| format!("{}: {}", p.name.0, p.ty))
+            .collect();
+        s.push_str(&format!("({})", params.join(", ")));
+    }
+    s.push_str(" {\n");
+    for arm in &b.arms {
+        let kw = match arm.kind {
+            veyl_syntax::ast::BranchKind::Commit => "commit",
+            veyl_syntax::ast::BranchKind::Revert => "revert",
+        };
+        for tr in &arm.transitions {
+            s.push_str(&format!(
+                "  {} ~> {} = {}\n",
+                kw,
+                format_ast_expr(&tr.lhs),
+                format_ast_expr(&tr.rhs)
+            ));
+        }
+    }
+    s.push_str("}\n");
+    s
+}
+
+fn format_fn(f: &FunctionDecl) -> String {
+    let pub_s = if f.is_pub { "pub " } else { "" };
+    let params: Vec<String> = f
+        .params
+        .iter()
+        .map(|p| format!("{}: {}", p.name.0, p.ty))
+        .collect();
+    let ret = f
+        .return_type
+        .as_ref()
+        .map(|t| format!(" : {}", t))
+        .unwrap_or_default();
+    format!(
+        "{}fn {}({}){} {{\n{}}}\n",
+        pub_s,
+        f.name.0,
+        params.join(", "),
+        ret,
+        format_block_stmts(&f.body, 2)
+    )
+}
+
+fn format_block_stmts(block: &veyl_syntax::ast::Block, indent: usize) -> String {
+    let pad = " ".repeat(indent);
+    let mut s = String::new();
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Let(l) => {
+                let ty = l
+                    .ty
+                    .as_ref()
+                    .map(|t| format!(" : {}", t))
+                    .unwrap_or_default();
+                s.push_str(&format!("{}let {}{} = {}\n", pad, l.name.0, ty, format_ast_expr(&l.value)));
+            }
+            Stmt::Assert(e, _) => s.push_str(&format!("{}assert {}\n", pad, format_ast_expr(e))),
+            Stmt::Assume(e, _) => s.push_str(&format!("{}assume {}\n", pad, format_ast_expr(e))),
+            Stmt::Return(Some(e), _) => {
+                s.push_str(&format!("{}return {}\n", pad, format_ast_expr(e)))
+            }
+            Stmt::Return(None, _) => s.push_str(&format!("{}return\n", pad)),
+            Stmt::If {
+                cond,
+                then_block,
+                else_block,
+                ..
+            } => {
+                s.push_str(&format!(
+                    "{}if {} {{\n{}{}}}",
+                    pad,
+                    format_ast_expr(cond),
+                    format_block_stmts(then_block, indent + 2),
+                    pad
+                ));
+                if let Some(eb) = else_block {
+                    s.push_str(&format!(
+                        " else {{\n{}{}}}",
+                        format_block_stmts(eb, indent + 2),
+                        pad
+                    ));
+                }
+                s.push('\n');
+            }
+            Stmt::For {
+                var,
+                start,
+                end,
+                body,
+                ..
+            } => {
+                s.push_str(&format!(
+                    "{}for {} in {}..{} {{\n{}{}}}\n",
+                    pad,
+                    var.0,
+                    format_ast_expr(start),
+                    format_ast_expr(end),
+                    format_block_stmts(body, indent + 2),
+                    pad
+                ));
+            }
+            Stmt::While { cond, body, .. } => {
+                s.push_str(&format!(
+                    "{}while {} {{\n{}{}}}\n",
+                    pad,
+                    format_ast_expr(cond),
+                    format_block_stmts(body, indent + 2),
+                    pad
+                ));
+            }
+            Stmt::Expr(e) => s.push_str(&format!("{}{}\n", pad, format_ast_expr(e))),
+        }
+    }
+    s
+}
+
+fn format_ast_expr(expr: &Expr) -> String {
+    match expr {
+        Expr::Literal(l) => match l {
+            Literal::Int(i) => i.to_string(),
+            Literal::Float(f) => f.to_string(),
+            Literal::Bool(b) => b.to_string(),
+            Literal::String(s) => format!("\"{}\"", s),
+        },
+        Expr::Ident(i) => i.0.clone(),
+        Expr::TemporalAccess(ta) => format!("{}({})", ta.base.0, format_ast_index(&ta.index)),
+        Expr::Binary(op, l, r) => {
+            let op_s = match op {
+                BinaryOp::Add => "+",
+                BinaryOp::Sub => "-",
+                BinaryOp::Mul => "*",
+                BinaryOp::Div => "/",
+                BinaryOp::Mod => "%",
+                BinaryOp::Eq => "==",
+                BinaryOp::Ne => "!=",
+                BinaryOp::Lt => "<",
+                BinaryOp::Le => "<=",
+                BinaryOp::Gt => ">",
+                BinaryOp::Ge => ">=",
+                BinaryOp::And => "&&",
+                BinaryOp::Or => "||",
+            };
+            format!("{} {} {}", format_ast_expr(l), op_s, format_ast_expr(r))
+        }
+        Expr::Unary(op, e) => match op {
+            UnaryOp::Neg => format!("-{}", format_ast_expr(e)),
+            UnaryOp::Not => format!("!{}", format_ast_expr(e)),
+        },
+        Expr::Call(name, args) => {
+            let args_s: Vec<String> = args.iter().map(format_ast_expr).collect();
+            format!("{}({})", name.0, args_s.join(", "))
+        }
+        Expr::Path(p) => p.iter().map(|i| i.0.as_str()).collect::<Vec<_>>().join("::"),
+        Expr::PathCall(p, args) => {
+            let ps: Vec<&str> = p.iter().map(|i| i.0.as_str()).collect();
+            let args_s: Vec<String> = args.iter().map(format_ast_expr).collect();
+            format!("{}({})", ps.join("::"), args_s.join(", "))
+        }
+        Expr::Quantified(q, var, body) => {
+            let q_s = match q {
+                veyl_syntax::ast::Quantifier::Forall => "forall",
+                veyl_syntax::ast::Quantifier::Exists => "exists",
+            };
+            format!("{} {}: {}", q_s, var.0, format_ast_expr(body))
+        }
+        Expr::Paren(e) => format!("({})", format_ast_expr(e)),
+        Expr::List(elems) => {
+            let s: Vec<String> = elems.iter().map(format_ast_expr).collect();
+            format!("[{}]", s.join(", "))
+        }
+        Expr::Tuple(elems) => {
+            let s: Vec<String> = elems.iter().map(format_ast_expr).collect();
+            format!("({})", s.join(", "))
+        }
+        Expr::StructInit { name, fields, .. } => {
+            let s: Vec<String> = fields
+                .iter()
+                .map(|(k, v)| format!("{}: {}", k.0, format_ast_expr(v)))
+                .collect();
+            format!("{} {{ {} }}", name.0, s.join(", "))
+        }
+        Expr::FieldAccess { base, field, .. } => format!("{}.{}", format_ast_expr(base), field.0),
+        Expr::Index { base, index, .. } => {
+            format!("{}[{}]", format_ast_expr(base), format_ast_expr(index))
+        }
+        Expr::If { cond, .. } => format!("if {} {{ ... }}", format_ast_expr(cond)),
+        Expr::Match {
+            scrutinee, arms, ..
+        } => {
+            let arms_s: Vec<String> = arms
+                .iter()
+                .map(|a| format!("{} => {}", format_pattern(&a.pattern), format_ast_expr(&a.body)))
+                .collect();
+            format!("match {} {{ {} }}", format_ast_expr(scrutinee), arms_s.join(", "))
+        }
+    }
+}
+
+fn format_pattern(pat: &Pattern) -> String {
+    match pat {
+        Pattern::Wildcard => "_".to_string(),
+        Pattern::Literal(l) => match l {
+            Literal::Int(i) => i.to_string(),
+            Literal::Float(f) => f.to_string(),
+            Literal::Bool(b) => b.to_string(),
+            Literal::String(s) => format!("\"{}\"", s),
+        },
+        Pattern::Ident(i) => i.0.clone(),
+        Pattern::Variant { path, bindings } => {
+            let p: Vec<&str> = path.iter().map(|i| i.0.as_str()).collect();
+            if bindings.is_empty() {
+                p.join("::")
+            } else {
+                let b: Vec<String> = bindings.iter().map(format_pattern).collect();
+                format!("{}({})", p.join("::"), b.join(", "))
+            }
+        }
+        Pattern::Tuple(pats) => {
+            let s: Vec<String> = pats.iter().map(format_pattern).collect();
+            format!("({})", s.join(", "))
+        }
+    }
+}
+
+fn format_ast_index(idx: &TemporalIndex) -> String {
+    match idx {
+        TemporalIndex::Var(v) => v.0.clone(),
+        TemporalIndex::Literal(i) => i.to_string(),
+        TemporalIndex::Add(l, r) => format!("{} + {}", format_ast_index(l), format_ast_index(r)),
+        TemporalIndex::Sub(l, r) => format!("{} - {}", format_ast_index(l), format_ast_index(r)),
+    }
+}

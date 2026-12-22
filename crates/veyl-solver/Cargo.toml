@@ -1,0 +1,16 @@
+[package]
+name = "veyl-solver"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+description = "Temporal constraint solver, invariant checker, and branch pruning for Veyll"
+
+[dependencies]
+veyl-syntax = { path = "../veyl-syntax" }
+veyl-hir = { path = "../veyl-hir" }
+veyl-runtime = { path = "../veyl-runtime" }
+veyl-diag = { path = "../veyl-diag" }
+thiserror = { workspace = true }
+serde = { workspace = true }
+blake3 = { workspace = true }

@@ -1,0 +1,42 @@
+// Veyll v0.1 — Pendulum Example
+// Reversible discrete-time simulation
+
+state Angle(t) : Float = 1.57
+state Velocity(t) : Float = 0.0
+state Time(t) : Int = 0
+
+const Gravity : Float = 9.81
+const Length : Float = 1.0
+const Dt : Float = 0.1
+
+constraint EnergyBounded {
+  forall t:
+    abs(((Velocity(t) * Velocity(t) / 2.0) + (Gravity * Length * (1.0 - cos(Angle(t)))))
+      - ((Velocity(0) * Velocity(0) / 2.0) + (Gravity * Length * (1.0 - cos(Angle(0)))))) <= 0.5
+}
+
+// Simple reversible physics: semi-implicit Euler integration
+branch step {
+  commit ~> Time(t + 1) = Time(t) + 1
+  commit ~> Velocity(t + 1) = Velocity(t) - Gravity / Length * sin(Angle(t)) * Dt
+  commit ~> Angle(t + 1) = Angle(t) + Velocity(t + 1) * Dt
+
+  revert ~> Time(t + 1) = Time(t)
+  revert ~> Velocity(t + 1) = Velocity(t)
+  revert ~> Angle(t + 1) = Angle(t)
+}
+
+branch reset {
+  commit ~> Time(t + 1) = 0
+  commit ~> Angle(t + 1) = 1.57
+  commit ~> Velocity(t + 1) = 0.0
+  revert ~> Time(t + 1) = Time(t)
+  revert ~> Angle(t + 1) = Angle(t)
+  revert ~> Velocity(t + 1) = Velocity(t)
+}
+
+fn main() {
+  step()
+  step()
+  step()
+}

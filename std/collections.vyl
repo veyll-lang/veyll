@@ -1,0 +1,12 @@
+// Veyll std::collections — Bounded temporal counter
+
+pub state Count(t) : Int = 0
+
+constraint NonNegativeCount {
+  forall t: Count(t) >= 0
+}
+
+pub branch push_item {
+  commit ~> Count(t + 1) = Count(t) + 1
+  revert ~> Count(t + 1) = Count(t)
+}

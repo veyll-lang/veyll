@@ -1,0 +1,22 @@
+[package]
+name = "veyl"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+description = "Veyll developer CLI (new, check, run, trace, replay, fmt)"
+
+[dependencies]
+veylc = { path = "../veylc" }
+veyl-syntax = { path = "../veyl-syntax" }
+veyl-diag = { path = "../veyl-diag" }
+clap = { workspace = true }
+anyhow = { workspace = true }
+console = { workspace = true }
+indoc = { workspace = true }
+toml = { workspace = true }
+walkdir = { workspace = true }
+once_cell = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

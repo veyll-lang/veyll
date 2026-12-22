@@ -1,0 +1,17 @@
+[package]
+name = "veyl-syntax"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+description = "Lexer, AST, and recursive-descent parser for .vyl files"
+
+[dependencies]
+chumsky = { workspace = true }
+codespan = { workspace = true }
+codespan-reporting = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+indexmap = { workspace = true }
+once_cell = { workspace = true }
+rowan = { workspace = true }

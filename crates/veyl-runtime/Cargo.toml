@@ -1,0 +1,14 @@
+[package]
+name = "veyl-runtime"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+description = "Reversible state store, timeline VM, and deterministic hash replay for Veyll"
+
+[dependencies]
+veyl-diag = { path = "../veyl-diag" }
+veyl-hir = { path = "../veyl-hir" }
+blake3 = { workspace = true }
+serde = { workspace = true }
+hex = "0.4"

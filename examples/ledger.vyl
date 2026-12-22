@@ -1,0 +1,24 @@
+// Veyll v0.1 — Ledger Example
+// Non-negative balance with atomic commit/revert branching
+
+state Balance(t) : Int = 1000
+
+constraint NonNeg {
+  forall t: Balance(t) >= 0
+}
+
+branch settle(amount: Int) {
+  commit ~> Balance(t + 1) = Balance(t) - amount
+  revert ~> Balance(t + 1) = Balance(t)
+}
+
+branch deposit(amount: Int) {
+  commit ~> Balance(t + 1) = Balance(t) + amount
+  revert ~> Balance(t + 1) = Balance(t)
+}
+
+fn main() {
+  settle(400)
+  deposit(400)
+  settle(1200)
+}

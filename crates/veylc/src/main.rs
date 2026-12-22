@@ -1,0 +1,120 @@
+//! veylc — Veyll compiler binary.
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+use std::path::PathBuf;
+use veyl_diag::DiagnosticEmitter;
+use veylc::{check_file, compile_file, emit_ir, test_file};
+
+const VERSION: &str = "0.2.0";
+
+#[derive(Parser)]
+#[command(name = "veylc", version = VERSION, about = "Veyll compiler (check, solve, compile, emit-ir)")]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommand)]
+enum Commands {
+    /// Parse and type-check a .vyl file
+    Check {
+        file: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Solve temporal constraints across all branches
+    Solve {
+        file: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Compile a .vyl file and emit a JSON artifact
+    Compile {
+        file: PathBuf,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// Emit lowered HIR as JSON
+    EmitIr {
+        file: PathBuf,
+    },
+    /// Run `test` blocks inside a .vyl file
+    Test {
+        file: PathBuf,
+    },
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    match cli.command {
+        Commands::Check { file, json } => {
+            if json {
+                match check_file(&file, None, true) {
+                    Ok(res) => res.render()?,
+                    Err(errs) => print_errors_and_exit(&file, errs),
+                }
+            } else {
+                match compile_file(&file) {
+                    Ok(hir) => {
+                        println!(
+                            "veylc: compiled {} ({} states, {} constraints, {} branches, {} functions)",
+                            file.display(),
+                            hir.states.len(),
+                            hir.constraints.len(),
+                            hir.branches.len(),
+                            hir.functions.len()
+                        );
+                    }
+                    Err(errs) => print_errors_and_exit(&file, errs),
+                }
+            }
+        }
+        Commands::Solve { file, json } => match check_file(&file, None, json) {
+            Ok(res) => res.render()?,
+            Err(errs) => print_errors_and_exit(&file, errs),
+        },
+        Commands::Compile { file, out } => match emit_ir(&file) {
+            Ok(ir) => {
+                let out_path = out.unwrap_or_else(|| file.with_extension("vyl.hir.json"));
+                std::fs::write(&out_path, ir)?;
+                println!("veylc: wrote {}", out_path.display());
+            }
+            Err(errs) => print_errors_and_exit(&file, errs),
+        },
+        Commands::EmitIr { file } => match emit_ir(&file) {
+            Ok(ir) => println!("{}", ir),
+            Err(errs) => print_errors_and_exit(&file, errs),
+        },
+        Commands::Test { file } => match test_file(&file) {
+            Ok(outcomes) => {
+                let mut failed = 0usize;
+                for o in &outcomes {
+                    if o.passed {
+                        println!("  ● PASS  {} ({} valid)", o.name, o.valid_timelines);
+                    } else {
+                        failed += 1;
+                        println!("  ✕ FAIL  {} ({})", o.name, o.error.as_deref().unwrap_or("failed"));
+                    }
+                }
+                if failed > 0 {
+                    std::process::exit(1);
+                }
+            }
+            Err(errs) => print_errors_and_exit(&file, errs),
+        },
+    }
+    Ok(())
+}
+
+fn print_errors_and_exit(file: &PathBuf, errors: Vec<veyl_diag::Diagnostic>) -> ! {
+    let mut emitter = DiagnosticEmitter::new();
+    if let Ok(src) = std::fs::read_to_string(file) {
+        emitter.add_named_file(veyl_syntax::span::FileId::new(0), file.display().to_string(), src);
+    }
+    for err in errors {
+        emitter.emit(err);
+    }
+    let _ = emitter.render(&mut std::io::stderr(), true);
+    std::process::exit(1);
+}

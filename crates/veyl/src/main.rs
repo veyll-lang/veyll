@@ -1,0 +1,276 @@
+//! veyl — Veyll developer CLI.
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+use std::path::{Path, PathBuf};
+use veyl_diag::{explain_code, DiagnosticEmitter, StatusMarker};
+use veyl_syntax::span::FileId;
+use veylc::{check_file, format_source, run_file, test_file, trace_file};
+
+const VERSION: &str = "0.2.0";
+
+#[derive(Parser)]
+#[command(name = "veyl", version = VERSION, about = "Veyll — Beyond linear execution.", long_about = None)]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommand)]
+enum Commands {
+    /// Scaffold a minimal .vyl project
+    New {
+        /// Project name
+        name: String,
+        /// Output directory (defaults to project name)
+        #[arg(short, long)]
+        dir: Option<PathBuf>,
+    },
+    /// Parse, type-check, and verify temporal constraints
+    Check {
+        /// Input .vyl file
+        file: PathBuf,
+        /// Filter timelines (`all` or a numeric timeline ID)
+        #[arg(long, default_value = "all")]
+        timeline: String,
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Execute valid timelines deterministically
+    Run {
+        /// Input .vyl file
+        file: PathBuf,
+        /// Replay from a specific state hash
+        #[arg(long)]
+        replay: Option<String>,
+    },
+    /// Print ASCII timeline branch graph with constraint planes
+    Trace {
+        /// Input .vyl file
+        file: PathBuf,
+    },
+    /// Format .vyl source files
+    Fmt {
+        /// Input file or directory
+        path: PathBuf,
+        /// Check formatting without writing
+        #[arg(long)]
+        check: bool,
+    },
+    /// Run `test` blocks in a .vyl file or directory
+    Test {
+        /// Input file or directory
+        path: PathBuf,
+    },
+    /// Explain a Veyll compiler/solver diagnostic code (e.g. E003)
+    Explain {
+        /// Error code (e.g. E001..E012)
+        code: String,
+    },
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+
+    match cli.command {
+        Commands::New { name, dir } => cmd_new(name, dir),
+        Commands::Check { file, timeline, json } => cmd_check(file, timeline, json),
+        Commands::Run { file, replay } => cmd_run(file, replay),
+        Commands::Trace { file } => cmd_trace(file),
+        Commands::Fmt { path, check } => cmd_fmt(path, check),
+        Commands::Test { path } => cmd_test(path),
+        Commands::Explain { code } => cmd_explain(code),
+    }
+}
+
+fn cmd_new(name: String, dir: Option<PathBuf>) -> Result<()> {
+    let project_dir = dir.unwrap_or_else(|| PathBuf::from(&name));
+    std::fs::create_dir_all(&project_dir)?;
+
+    let veyl_toml = format!(
+        "[package]\nname = \"{}\"\nversion = \"0.1.0\"\ndescription = \"A Veyll temporal constraint program\"\n\n[dependencies]\n",
+        name
+    );
+    std::fs::write(project_dir.join("veyl.toml"), veyl_toml)?;
+
+    std::fs::create_dir_all(project_dir.join("src"))?;
+    let main_vyl = indoc::indoc! {r#"
+        // Veyll v0.1 — Temporal Constraint Program
+        // Beyond linear execution.
+
+        state Balance(t) : Int = 1000
+
+        constraint NonNeg {
+          forall t: Balance(t) >= 0
+        }
+
+        branch settle(amount: Int) {
+          commit ~> Balance(t + 1) = Balance(t) - amount
+          revert ~> Balance(t + 1) = Balance(t)
+        }
+
+        fn main() {
+          settle(400)
+          settle(700)
+        }
+    "#};
+    std::fs::write(project_dir.join("src/main.vyl"), main_vyl)?;
+
+    println!("  Created Veyll project: {}", name);
+    println!("    {}", project_dir.join("veyl.toml").display());
+    println!("    {}", project_dir.join("src/main.vyl").display());
+    println!();
+    println!("  Run `veyl check src/main.vyl` to verify constraints.");
+    println!("  Run `veyl run src/main.vyl` to execute.");
+    println!("  Run `veyl trace src/main.vyl` to see the timeline graph.");
+
+    Ok(())
+}
+
+fn cmd_check(file: PathBuf, timeline: String, json: bool) -> Result<()> {
+    let filter = if timeline == "all" {
+        None
+    } else {
+        let id_str = timeline.trim_start_matches('#');
+        let id: u64 = id_str.parse().map_err(|_| {
+            anyhow::anyhow!("Invalid --timeline value '{}': expected 'all' or a numeric ID", timeline)
+        })?;
+        Some(id)
+    };
+
+    match check_file(&file, filter, json) {
+        Ok(result) => result.render()?,
+        Err(errors) => print_errors_and_exit(&file, errors),
+    }
+    Ok(())
+}
+
+fn cmd_run(file: PathBuf, replay: Option<String>) -> Result<()> {
+    match run_file(&file, replay) {
+        Ok(result) => result.render()?,
+        Err(errors) => print_errors_and_exit(&file, errors),
+    }
+    Ok(())
+}
+
+fn cmd_trace(file: PathBuf) -> Result<()> {
+    match trace_file(&file) {
+        Ok(result) => result.render()?,
+        Err(errors) => print_errors_and_exit(&file, errors),
+    }
+    Ok(())
+}
+
+fn cmd_fmt(path: PathBuf, check: bool) -> Result<()> {
+    let mut files = Vec::new();
+    if path.is_dir() {
+        for entry in walkdir::WalkDir::new(&path) {
+            let entry = entry?;
+            if entry.path().extension().map(|e| e == "vyl").unwrap_or(false) {
+                files.push(entry.path().to_path_buf());
+            }
+        }
+    } else {
+        files.push(path);
+    }
+
+    let mut needs_format = false;
+    for file in files {
+        let src = std::fs::read_to_string(&file)?;
+        match format_source(&src) {
+            Ok(formatted) => {
+                if formatted != src {
+                    if check {
+                        println!("Would format: {}", file.display());
+                        needs_format = true;
+                    } else {
+                        std::fs::write(&file, formatted)?;
+                        println!("Formatted: {}", file.display());
+                    }
+                }
+            }
+            Err(errors) => print_errors_and_exit(&file, errors),
+        }
+    }
+
+    if check && needs_format {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+fn cmd_test(path: PathBuf) -> Result<()> {
+    let mut files = Vec::new();
+    if path.is_dir() {
+        for entry in walkdir::WalkDir::new(&path) {
+            let entry = entry?;
+            if entry.path().extension().map(|e| e == "vyl").unwrap_or(false) {
+                files.push(entry.path().to_path_buf());
+            }
+        }
+    } else {
+        files.push(path);
+    }
+
+    println!("\n  VEYLL 0.2.0 · temporal test runner\n");
+
+    let mut total_pass = 0usize;
+    let mut total_fail = 0usize;
+    for file in files {
+        match test_file(&file) {
+            Ok(outcomes) => {
+                for o in outcomes {
+                    if o.passed {
+                        total_pass += 1;
+                        println!(
+                            "  {} PASS  {}::{} ({} valid trajectories)",
+                            StatusMarker::Satisfied.as_str(),
+                            file.display(),
+                            o.name,
+                            o.valid_timelines
+                        );
+                    } else {
+                        total_fail += 1;
+                        println!(
+                            "  {} FAIL  {}::{} ({})",
+                            StatusMarker::Violated.as_str(),
+                            file.display(),
+                            o.name,
+                            o.error.as_deref().unwrap_or("failed")
+                        );
+                    }
+                }
+            }
+            Err(errors) => print_errors_and_exit(&file, errors),
+        }
+    }
+
+    println!("\n  Test result: {} passed · {} failed\n", total_pass, total_fail);
+    if total_fail > 0 {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+fn cmd_explain(code: String) -> Result<()> {
+    if let Some(text) = explain_code(&code) {
+        println!("\n{}\n", text);
+        Ok(())
+    } else {
+        eprintln!("Unknown diagnostic code '{}'. Valid codes: E001..E012.", code);
+        std::process::exit(1);
+    }
+}
+
+fn print_errors_and_exit(file: &Path, errors: Vec<veyl_diag::Diagnostic>) -> ! {
+    let mut emitter = DiagnosticEmitter::new();
+    if let Ok(src) = std::fs::read_to_string(file) {
+        emitter.add_named_file(FileId::new(0), file.display().to_string(), src);
+    }
+    for err in errors {
+        emitter.emit(err);
+    }
+    let _ = emitter.render(&mut std::io::stderr(), true);
+    std::process::exit(1);
+}

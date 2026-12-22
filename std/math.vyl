@@ -1,0 +1,12 @@
+// Veyll std::math — Temporal mathematical helpers
+
+pub const Pi : Float = 3.141592653589793
+pub const Tau : Float = 6.283185307179586
+
+pub fn clamp_nonneg(x: Int) : Int {
+  if x < 0 {
+    return 0
+  } else {
+    return x
+  }
+}

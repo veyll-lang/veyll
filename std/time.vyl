@@ -1,0 +1,12 @@
+// Veyll std::time — Discrete logical time primitives
+
+pub state Tick(t) : Int = 0
+
+constraint MonotonicTick {
+  forall t: Tick(t) >= 0
+}
+
+pub branch advance {
+  commit ~> Tick(t + 1) = Tick(t) + 1
+  revert ~> Tick(t + 1) = Tick(t)
+}

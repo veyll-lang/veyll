@@ -1,0 +1,37 @@
+// Veyll v0.1 — Consensus Example
+// Multi-branch quorum constraint
+
+state Votes(t) : Int = 0
+state Quorum(t) : Int = 3
+state Proposal(t) : Int = 0
+
+constraint QuorumReached {
+  exists t: Votes(t) >= Quorum(t)
+}
+
+constraint SingleProposal {
+  forall t: Proposal(t) == 0 || Proposal(t) == 1
+}
+
+branch propose(value: Int) {
+  commit ~> Proposal(t + 1) = value
+  revert ~> Proposal(t + 1) = Proposal(t)
+}
+
+branch vote {
+  commit ~> Votes(t + 1) = Votes(t) + 1
+  revert ~> Votes(t + 1) = Votes(t)
+}
+
+branch finalize {
+  commit ~> Votes(t + 1) = Votes(t)
+  revert ~> Votes(t + 1) = Votes(t)
+}
+
+fn main() {
+  propose(1)
+  vote()
+  vote()
+  vote()
+  finalize()
+}

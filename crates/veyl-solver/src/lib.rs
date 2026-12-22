@@ -1,0 +1,1305 @@
+//! veyl-solver — Temporal constraint solver, invariant checker, branch pruning, and test runner (v0.2).
+
+use std::collections::BTreeMap;
+use veyl_diag::{codes, Diagnostic};
+use veyl_hir::{
+    BranchKind, HirBinaryOp, HirBlock, HirBranch, HirExpr, HirFunction, HirLiteral, HirModule,
+    HirPattern, HirStmt, HirTemporalIndex, HirType, HirUnaryOp, Quantifier,
+};
+use veyl_runtime::vm::BranchEvent;
+use veyl_runtime::{StateHash, StateStore, StateValue, Timeline, TimelineId};
+use veyl_syntax::span::Span;
+
+const MAX_WHILE_ITERATIONS: usize = 10_000;
+
+/// Result of solving a module.
+#[derive(Debug, Clone)]
+pub struct SolveResult {
+    pub timelines: BTreeMap<TimelineId, Timeline>,
+    pub pruned: Vec<PrunedBranch>,
+    pub converged: Vec<ConvergedBranch>,
+}
+
+/// A pruned branch with violation info.
+#[derive(Debug, Clone)]
+pub struct PrunedBranch {
+    pub timeline_id: TimelineId,
+    pub constraint_name: String,
+    pub violation_tick: i64,
+    pub violation_value: String,
+    pub span: Span,
+}
+
+/// A converged branch.
+#[derive(Debug, Clone)]
+pub struct ConvergedBranch {
+    pub from: TimelineId,
+    pub into: TimelineId,
+    pub at_tick: i64,
+    pub state_hash: StateHash,
+}
+
+/// Outcome of running a `test` block.
+#[derive(Debug, Clone)]
+pub struct TestOutcome {
+    pub name: String,
+    pub passed: bool,
+    pub valid_timelines: usize,
+    pub pruned_timelines: usize,
+    pub error: Option<String>,
+}
+
+/// Solve a Veyll module, returning all valid timelines, pruned branches, and convergences.
+pub fn solve_module(module: &HirModule) -> Result<SolveResult, Vec<Diagnostic>> {
+    let solver = Solver::new(module);
+    solver.solve()
+}
+
+/// Execute all `test` blocks in a module.
+pub fn run_module_tests(module: &HirModule) -> Result<Vec<TestOutcome>, Vec<Diagnostic>> {
+    let mut outcomes = Vec::with_capacity(module.tests.len());
+    for test in &module.tests {
+        let mut solver = Solver::new(module);
+        match solver.solve_block_as_entry(&test.body) {
+            Ok(res) => {
+                let passed = !res.timelines.is_empty();
+                let error = if passed {
+                    None
+                } else {
+                    Some(
+                        res.pruned
+                            .first()
+                            .map(|p| {
+                                format!(
+                                    "constraint `{}` violated at t={} (got {})",
+                                    p.constraint_name, p.violation_tick, p.violation_value
+                                )
+                            })
+                            .unwrap_or_else(|| "no valid timeline survived".to_string()),
+                    )
+                };
+                outcomes.push(TestOutcome {
+                    name: test.name.clone(),
+                    passed,
+                    valid_timelines: res.timelines.len(),
+                    pruned_timelines: res.pruned.len(),
+                    error,
+                });
+            }
+            Err(diags) => {
+                let msg = diags
+                    .into_iter()
+                    .map(|d| d.message)
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                outcomes.push(TestOutcome {
+                    name: test.name.clone(),
+                    passed: false,
+                    valid_timelines: 0,
+                    pruned_timelines: 0,
+                    error: Some(msg),
+                });
+            }
+        }
+    }
+    Ok(outcomes)
+}
+
+struct Solver<'a> {
+    module: &'a HirModule,
+    consts: BTreeMap<String, StateValue>,
+    branches: BTreeMap<String, &'a HirBranch>,
+    functions: BTreeMap<String, &'a HirFunction>,
+    next_timeline_id: u64,
+    pruned: Vec<PrunedBranch>,
+    converged: Vec<ConvergedBranch>,
+}
+
+impl<'a> Solver<'a> {
+    fn new(module: &'a HirModule) -> Self {
+        let mut branches = BTreeMap::new();
+        for b in &module.branches {
+            branches.insert(b.name.clone(), b);
+        }
+        let mut functions = BTreeMap::new();
+        for f in &module.functions {
+            functions.insert(f.name.clone(), f);
+        }
+        Self {
+            module,
+            consts: BTreeMap::new(),
+            branches,
+            functions,
+            next_timeline_id: 1,
+            pruned: Vec::new(),
+            converged: Vec::new(),
+        }
+    }
+
+    fn alloc_timeline_id(&mut self) -> TimelineId {
+        let id = TimelineId::new(self.next_timeline_id);
+        self.next_timeline_id += 1;
+        id
+    }
+
+    fn init_root(&mut self) -> Result<Vec<Timeline>, Vec<Diagnostic>> {
+        let empty_store = StateStore::new();
+        let empty_locals = BTreeMap::new();
+
+        for c in &self.module.consts {
+            let val = self.eval_expr(&c.value, 0, &empty_store, &empty_locals)?;
+            self.consts.insert(c.name.clone(), val);
+        }
+
+        let root_id = self.alloc_timeline_id();
+        let mut root = Timeline {
+            id: root_id,
+            store: StateStore::new(),
+            current_tick: 0,
+            branch_history: Vec::new(),
+        };
+
+        for state in &self.module.states {
+            let val = self.eval_expr(&state.initial_value, 0, &root.store, &empty_locals)?;
+            root.store.set_state(&state.name, 0, val);
+        }
+        root.store.compute_hash(0);
+
+        let mut active = Vec::new();
+        if let Some(violation) = self.check_forall_at_tick(&root, 0)? {
+            self.pruned.push(PrunedBranch {
+                timeline_id: root.id,
+                constraint_name: violation.constraint_name,
+                violation_tick: violation.tick,
+                violation_value: violation.value,
+                span: violation.span,
+            });
+        } else {
+            active.push(root);
+        }
+        Ok(active)
+    }
+
+    fn finalize_solve(mut self, active: Vec<Timeline>) -> Result<SolveResult, Vec<Diagnostic>> {
+        let mut surviving = BTreeMap::new();
+        for tl in active {
+            if let Some(violation) = self.check_exists_constraints(&tl)? {
+                self.pruned.push(PrunedBranch {
+                    timeline_id: tl.id,
+                    constraint_name: violation.constraint_name,
+                    violation_tick: violation.tick,
+                    violation_value: violation.value,
+                    span: violation.span,
+                });
+            } else {
+                surviving.insert(tl.id, tl);
+            }
+        }
+
+        self.check_convergence(&surviving);
+
+        Ok(SolveResult {
+            timelines: surviving,
+            pruned: self.pruned,
+            converged: self.converged,
+        })
+    }
+
+    fn solve(mut self) -> Result<SolveResult, Vec<Diagnostic>> {
+        let mut active = self.init_root()?;
+
+        if let Some(main_fn) = self.functions.get("main").copied() {
+            let mut locals = BTreeMap::new();
+            active = self.exec_block(&main_fn.body, active, &mut locals)?;
+        } else if !self.module.branches.is_empty() {
+            if let Some(seed) = active.pop() {
+                for branch in &self.module.branches {
+                    let args: Vec<StateValue> = branch
+                        .params
+                        .iter()
+                        .map(|p| default_param_value(&p.ty))
+                        .collect();
+                    let forked = self.fork_branch(&seed, branch, &args)?;
+                    active.extend(forked);
+                }
+            }
+        }
+
+        self.finalize_solve(active)
+    }
+
+    fn solve_block_as_entry(&mut self, block: &HirBlock) -> Result<SolveResult, Vec<Diagnostic>> {
+        let mut active = self.init_root()?;
+        let mut locals = BTreeMap::new();
+        active = self.exec_block(block, active, &mut locals)?;
+
+        let mut surviving = BTreeMap::new();
+        for tl in active {
+            if let Some(violation) = self.check_exists_constraints(&tl)? {
+                self.pruned.push(PrunedBranch {
+                    timeline_id: tl.id,
+                    constraint_name: violation.constraint_name,
+                    violation_tick: violation.tick,
+                    violation_value: violation.value,
+                    span: violation.span,
+                });
+            } else {
+                surviving.insert(tl.id, tl);
+            }
+        }
+
+        Ok(SolveResult {
+            timelines: surviving,
+            pruned: std::mem::take(&mut self.pruned),
+            converged: std::mem::take(&mut self.converged),
+        })
+    }
+
+    fn exec_block(
+        &mut self,
+        block: &HirBlock,
+        mut active: Vec<Timeline>,
+        locals: &mut BTreeMap<String, StateValue>,
+    ) -> Result<Vec<Timeline>, Vec<Diagnostic>> {
+        let saved = locals.clone();
+        for stmt in &block.stmts {
+            active = self.exec_stmt(stmt, active, locals)?;
+        }
+        *locals = saved;
+        Ok(active)
+    }
+
+    fn exec_stmt(
+        &mut self,
+        stmt: &HirStmt,
+        active: Vec<Timeline>,
+        locals: &mut BTreeMap<String, StateValue>,
+    ) -> Result<Vec<Timeline>, Vec<Diagnostic>> {
+        match stmt {
+            HirStmt::Let(l) => {
+                let empty_store = StateStore::new();
+                let store = active.first().map(|t| &t.store).unwrap_or(&empty_store);
+                let tick = active.first().map(|t| t.current_tick).unwrap_or(0);
+                let val = self.eval_expr(&l.value, tick, store, locals)?;
+                locals.insert(l.name.clone(), val);
+                Ok(active)
+            }
+            HirStmt::Assert(expr, span) => {
+                let mut next_active = Vec::new();
+                for tl in active {
+                    let val = self.eval_expr(expr, tl.current_tick, &tl.store, locals)?;
+                    if val.is_truthy() {
+                        next_active.push(tl);
+                    } else {
+                        self.pruned.push(PrunedBranch {
+                            timeline_id: tl.id,
+                            constraint_name: "assert".to_string(),
+                            violation_tick: tl.current_tick,
+                            violation_value: val.to_string(),
+                            span: *span,
+                        });
+                    }
+                }
+                Ok(next_active)
+            }
+            HirStmt::Assume(expr, _) => {
+                // `assume` silently filters timelines without recording a violation
+                let mut next_active = Vec::new();
+                for tl in active {
+                    let val = self.eval_expr(expr, tl.current_tick, &tl.store, locals)?;
+                    if val.is_truthy() {
+                        next_active.push(tl);
+                    }
+                }
+                Ok(next_active)
+            }
+            HirStmt::Return(_, _) => Ok(active),
+            HirStmt::If {
+                cond,
+                then_block,
+                else_block,
+                ..
+            } => {
+                let mut out = Vec::new();
+                for tl in active {
+                    let val = self.eval_expr(cond, tl.current_tick, &tl.store, locals)?;
+                    if val.is_truthy() {
+                        out.extend(self.exec_block(then_block, vec![tl], locals)?);
+                    } else if let Some(eb) = else_block {
+                        out.extend(self.exec_block(eb, vec![tl], locals)?);
+                    } else {
+                        out.push(tl);
+                    }
+                }
+                Ok(out)
+            }
+            HirStmt::For {
+                var,
+                start,
+                end,
+                body,
+                ..
+            } => {
+                let empty_store = StateStore::new();
+                let store = active.first().map(|t| &t.store).unwrap_or(&empty_store);
+                let tick = active.first().map(|t| t.current_tick).unwrap_or(0);
+                let s_val = self.eval_expr(start, tick, store, locals)?;
+                let e_val = self.eval_expr(end, tick, store, locals)?;
+                let (s_idx, e_idx) = match (s_val, e_val) {
+                    (StateValue::Int(a), StateValue::Int(b)) => (a, b),
+                    _ => {
+                        return Err(vec![Diagnostic::error(
+                            "For-loop bounds must evaluate to Int",
+                            Span::default(),
+                        )]);
+                    }
+                };
+                let mut cur = active;
+                for i in s_idx..e_idx {
+                    locals.insert(var.clone(), StateValue::Int(i));
+                    cur = self.exec_block(body, cur, locals)?;
+                }
+                locals.remove(var);
+                Ok(cur)
+            }
+            HirStmt::While { cond, body, span } => {
+                let mut cur = active;
+                let mut iters = 0usize;
+                loop {
+                    if iters >= MAX_WHILE_ITERATIONS {
+                        return Err(vec![Diagnostic::error(
+                            format!(
+                                "While loop exceeded maximum bound of {} iterations",
+                                MAX_WHILE_ITERATIONS
+                            ),
+                            *span,
+                        )
+                        .with_code(codes::LOOP_BOUND_EXCEEDED)]);
+                    }
+                    let empty_store = StateStore::new();
+                    let store = cur.first().map(|t| &t.store).unwrap_or(&empty_store);
+                    let tick = cur.first().map(|t| t.current_tick).unwrap_or(0);
+                    let c_val = self.eval_expr(cond, tick, store, locals)?;
+                    if !c_val.is_truthy() || cur.is_empty() {
+                        break;
+                    }
+                    cur = self.exec_block(body, cur, locals)?;
+                    iters += 1;
+                }
+                Ok(cur)
+            }
+            HirStmt::Expr(expr) => {
+                if let HirExpr::Call(name, arg_exprs) = expr {
+                    if let Some(branch) = self.branches.get(name).copied() {
+                        let mut next_active = Vec::new();
+                        for tl in &active {
+                            let mut args = Vec::with_capacity(arg_exprs.len());
+                            for a in arg_exprs {
+                                args.push(self.eval_expr(a, tl.current_tick, &tl.store, locals)?);
+                            }
+                            let children = self.fork_branch(tl, branch, &args)?;
+                            next_active.extend(children);
+                        }
+                        return Ok(next_active);
+                    }
+                }
+                if let Some(tl) = active.first() {
+                    let _ = self.eval_expr(expr, tl.current_tick, &tl.store, locals)?;
+                }
+                Ok(active)
+            }
+        }
+    }
+
+    fn fork_branch(
+        &mut self,
+        parent: &Timeline,
+        branch: &HirBranch,
+        args: &[StateValue],
+    ) -> Result<Vec<Timeline>, Vec<Diagnostic>> {
+        let mut commit_transitions = Vec::new();
+        let mut revert_transitions = Vec::new();
+        for arm in &branch.arms {
+            match arm.kind {
+                BranchKind::Commit => commit_transitions.extend(arm.transitions.iter()),
+                BranchKind::Revert => revert_transitions.extend(arm.transitions.iter()),
+            }
+        }
+
+        let mut locals = BTreeMap::new();
+        for (param, val) in branch.params.iter().zip(args.iter()) {
+            locals.insert(param.name.clone(), val.clone());
+        }
+
+        let mut children = Vec::new();
+
+        if !commit_transitions.is_empty() {
+            if let Some(child) = self.apply_arm(
+                parent,
+                &branch.name,
+                BranchKind::Commit,
+                &commit_transitions,
+                &locals,
+            )? {
+                children.push(child);
+            }
+        }
+
+        if !revert_transitions.is_empty() {
+            if let Some(child) = self.apply_arm(
+                parent,
+                &branch.name,
+                BranchKind::Revert,
+                &revert_transitions,
+                &locals,
+            )? {
+                children.push(child);
+            }
+        }
+
+        Ok(children)
+    }
+
+    fn apply_arm(
+        &mut self,
+        parent: &Timeline,
+        branch_name: &str,
+        kind: BranchKind,
+        transitions: &[&veyl_hir::HirTransition],
+        locals: &BTreeMap<String, StateValue>,
+    ) -> Result<Option<Timeline>, Vec<Diagnostic>> {
+        let child_id = self.alloc_timeline_id();
+        let prev_tick = parent.current_tick;
+        let next_tick = prev_tick + 1;
+
+        let mut child = Timeline {
+            id: child_id,
+            store: parent.store.clone(),
+            current_tick: next_tick,
+            branch_history: parent.branch_history.clone(),
+        };
+
+        child.store.step_forward(prev_tick, next_tick);
+
+        for trans in transitions {
+            let (state_name, target_tick) = match &trans.lhs {
+                HirExpr::TemporalAccess(ta) => {
+                    let tick = self.eval_temporal_index(&ta.index, prev_tick)?;
+                    (ta.base.clone(), tick)
+                }
+                _ => {
+                    return Err(vec![Diagnostic::error(
+                        "Transition LHS must be a temporal state access",
+                        trans.span,
+                    )
+                    .with_code(codes::INVALID_TRANSITION)
+                    .with_file(self.module.file_id)]);
+                }
+            };
+
+            let value = self.eval_expr(&trans.rhs, prev_tick, &child.store, locals)?;
+            child.store.set_state(&state_name, target_tick, value);
+        }
+
+        let state_hash = child.store.compute_hash(next_tick);
+        child.branch_history.push(BranchEvent {
+            branch_name: branch_name.to_string(),
+            arm_kind: kind,
+            tick: next_tick,
+            state_hash,
+        });
+
+        if let Some(violation) = self.check_forall_at_tick(&child, next_tick)? {
+            self.pruned.push(PrunedBranch {
+                timeline_id: child.id,
+                constraint_name: violation.constraint_name,
+                violation_tick: violation.tick,
+                violation_value: violation.value,
+                span: violation.span,
+            });
+            return Ok(None);
+        }
+
+        Ok(Some(child))
+    }
+
+    fn constraint_range(
+        &self,
+        constraint: &veyl_hir::HirConstraint,
+        max_tick: i64,
+    ) -> Result<(i64, i64), Vec<Diagnostic>> {
+        if let Some((s_expr, e_expr)) = &constraint.range {
+            let empty_store = StateStore::new();
+            let empty_locals = BTreeMap::new();
+            let s = match self.eval_expr(s_expr, 0, &empty_store, &empty_locals)? {
+                StateValue::Int(i) => i.max(0),
+                _ => 0,
+            };
+            let e = match self.eval_expr(e_expr, 0, &empty_store, &empty_locals)? {
+                StateValue::Int(i) => (i - 1).min(max_tick),
+                _ => max_tick,
+            };
+            Ok((s, e))
+        } else {
+            Ok((0, max_tick))
+        }
+    }
+
+    fn check_forall_at_tick(
+        &self,
+        timeline: &Timeline,
+        tick: i64,
+    ) -> Result<Option<ConstraintViolation>, Vec<Diagnostic>> {
+        let empty_locals = BTreeMap::new();
+        for constraint in &self.module.constraints {
+            if constraint.quantifier == Quantifier::Forall {
+                let (lo, hi) = self.constraint_range(constraint, tick)?;
+                if tick < lo || tick > hi {
+                    continue;
+                }
+                let val = self.eval_expr(&constraint.body, tick, &timeline.store, &empty_locals)?;
+                if !val.is_truthy() {
+                    let detail = self.describe_violation(&constraint.body, tick, &timeline.store);
+                    return Ok(Some(ConstraintViolation {
+                        constraint_name: constraint.name.clone(),
+                        tick,
+                        value: detail,
+                        span: constraint.span,
+                    }));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    fn check_exists_constraints(
+        &self,
+        timeline: &Timeline,
+    ) -> Result<Option<ConstraintViolation>, Vec<Diagnostic>> {
+        let empty_locals = BTreeMap::new();
+        let max_tick = timeline.store.max_tick();
+        for constraint in &self.module.constraints {
+            if constraint.quantifier == Quantifier::Exists {
+                let (lo, hi) = self.constraint_range(constraint, max_tick)?;
+                let mut satisfied = false;
+                if lo <= hi {
+                    for t in lo..=hi {
+                        let val =
+                            self.eval_expr(&constraint.body, t, &timeline.store, &empty_locals)?;
+                        if val.is_truthy() {
+                            satisfied = true;
+                            break;
+                        }
+                    }
+                }
+                if !satisfied {
+                    return Ok(Some(ConstraintViolation {
+                        constraint_name: constraint.name.clone(),
+                        tick: max_tick,
+                        value: format!("unsatisfied across t={}..{}", lo, hi),
+                        span: constraint.span,
+                    }));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    fn describe_violation(&self, expr: &HirExpr, tick: i64, store: &StateStore) -> String {
+        let empty_locals = BTreeMap::new();
+        if let HirExpr::Binary(_, lhs, _) = expr {
+            if let Ok(lhs_val) = self.eval_expr(lhs, tick, store, &empty_locals) {
+                if let HirExpr::TemporalAccess(ta) = lhs.as_ref() {
+                    return format!("{}={}", ta.base, lhs_val);
+                }
+                return lhs_val.to_string();
+            }
+        }
+        "false".to_string()
+    }
+
+    fn check_convergence(&mut self, timelines: &BTreeMap<TimelineId, Timeline>) {
+        let ids: Vec<TimelineId> = timelines.keys().copied().collect();
+        for i in 0..ids.len() {
+            for j in (i + 1)..ids.len() {
+                let id1 = ids[i];
+                let id2 = ids[j];
+                if let (Some(t1), Some(t2)) = (timelines.get(&id1), timelines.get(&id2)) {
+                    let max1 = t1.store.max_tick();
+                    let max2 = t2.store.max_tick();
+                    if max1 > 0 && max1 == max2 {
+                        let h1 = t1.store.get_hash(max1);
+                        let h2 = t2.store.get_hash(max2);
+                        if h1 == h2 {
+                            self.converged.push(ConvergedBranch {
+                                from: id2,
+                                into: id1,
+                                at_tick: max2,
+                                state_hash: h2,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn eval_temporal_index(
+        &self,
+        index: &HirTemporalIndex,
+        current_tick: i64,
+    ) -> Result<i64, Vec<Diagnostic>> {
+        match index {
+            HirTemporalIndex::Var(_) => Ok(current_tick),
+            HirTemporalIndex::Literal(i) => Ok(*i),
+            HirTemporalIndex::Add(l, r) => Ok(self.eval_temporal_index(l, current_tick)?
+                + self.eval_temporal_index(r, current_tick)?),
+            HirTemporalIndex::Sub(l, r) => Ok(self.eval_temporal_index(l, current_tick)?
+                - self.eval_temporal_index(r, current_tick)?),
+        }
+    }
+
+    fn eval_expr(
+        &self,
+        expr: &HirExpr,
+        current_tick: i64,
+        store: &StateStore,
+        locals: &BTreeMap<String, StateValue>,
+    ) -> Result<StateValue, Vec<Diagnostic>> {
+        match expr {
+            HirExpr::Literal(lit) => Ok(match lit {
+                HirLiteral::Int(i) => StateValue::Int(*i),
+                HirLiteral::Float(f) => StateValue::Float(*f),
+                HirLiteral::Bool(b) => StateValue::Bool(*b),
+                HirLiteral::String(s) => StateValue::String(s.clone()),
+            }),
+            HirExpr::Var(name) => {
+                if let Some(v) = locals.get(name) {
+                    Ok(v.clone())
+                } else if let Some(v) = self.consts.get(name) {
+                    Ok(v.clone())
+                } else {
+                    Err(vec![Diagnostic::error(
+                        format!("Unbound variable '{}'", name),
+                        Span::default(),
+                    )
+                    .with_code(codes::UNDEFINED_VARIABLE)
+                    .with_file(self.module.file_id)])
+                }
+            }
+            HirExpr::TemporalAccess(ta) => {
+                let tick = self.eval_temporal_index(&ta.index, current_tick)?;
+                let clamped = tick.max(0);
+                store.get_state(&ta.base, clamped).ok_or_else(|| {
+                    vec![Diagnostic::error(
+                        format!("State '{}' not found at tick t={}", ta.base, tick),
+                        ta.span,
+                    )
+                    .with_code(codes::TEMPORAL_INDEX_ERROR)
+                    .with_file(self.module.file_id)]
+                })
+            }
+            HirExpr::Binary(op, lhs, rhs) => {
+                let l = self.eval_expr(lhs, current_tick, store, locals)?;
+                let r = self.eval_expr(rhs, current_tick, store, locals)?;
+                self.eval_binary(*op, l, r)
+            }
+            HirExpr::Unary(op, inner) => {
+                let v = self.eval_expr(inner, current_tick, store, locals)?;
+                self.eval_unary(*op, v)
+            }
+            HirExpr::List(elems) => {
+                let mut vals = Vec::with_capacity(elems.len());
+                for e in elems {
+                    vals.push(self.eval_expr(e, current_tick, store, locals)?);
+                }
+                Ok(StateValue::List(vals))
+            }
+            HirExpr::Tuple(elems) => {
+                let mut vals = Vec::with_capacity(elems.len());
+                for e in elems {
+                    vals.push(self.eval_expr(e, current_tick, store, locals)?);
+                }
+                Ok(StateValue::Tuple(vals))
+            }
+            HirExpr::StructInit { name, fields, .. } => {
+                let mut map = BTreeMap::new();
+                for (fname, fexpr) in fields {
+                    map.insert(
+                        fname.clone(),
+                        self.eval_expr(fexpr, current_tick, store, locals)?,
+                    );
+                }
+                Ok(StateValue::Struct {
+                    name: name.clone(),
+                    fields: map,
+                })
+            }
+            HirExpr::FieldAccess { base, field, span } => {
+                let b = self.eval_expr(base, current_tick, store, locals)?;
+                match b {
+                    StateValue::Struct { fields, name } => fields.get(field).cloned().ok_or_else(|| {
+                        vec![Diagnostic::error(
+                            format!("Struct '{}' has no field '{}'", name, field),
+                            *span,
+                        )]
+                    }),
+                    _ => Err(vec![Diagnostic::error(
+                        "Field access requires a struct value",
+                        *span,
+                    )]),
+                }
+            }
+            HirExpr::Index { base, index, span } => {
+                let b = self.eval_expr(base, current_tick, store, locals)?;
+                let idx = self.eval_expr(index, current_tick, store, locals)?;
+                match (b, idx) {
+                    (StateValue::List(elems) | StateValue::Tuple(elems), StateValue::Int(i)) => {
+                        if i < 0 || (i as usize) >= elems.len() {
+                            Err(vec![Diagnostic::error(
+                                format!("Index {} out of bounds (len {})", i, elems.len()),
+                                *span,
+                            )])
+                        } else {
+                            Ok(elems[i as usize].clone())
+                        }
+                    }
+                    _ => Err(vec![Diagnostic::error(
+                        "Indexing requires a List/Tuple and Int index",
+                        *span,
+                    )]),
+                }
+            }
+            HirExpr::VariantConstruct {
+                enum_name,
+                variant,
+                args,
+                ..
+            } => {
+                let mut payload = Vec::with_capacity(args.len());
+                for a in args {
+                    payload.push(self.eval_expr(a, current_tick, store, locals)?);
+                }
+                Ok(StateValue::Enum {
+                    enum_name: enum_name.clone(),
+                    variant: variant.clone(),
+                    payload,
+                })
+            }
+            HirExpr::If {
+                cond,
+                then_block,
+                else_block,
+            } => {
+                let c = self.eval_expr(cond, current_tick, store, locals)?;
+                let mut fn_locals = locals.clone();
+                if c.is_truthy() {
+                    self.eval_pure_block(then_block, current_tick, store, &mut fn_locals)
+                } else if let Some(eb) = else_block {
+                    self.eval_pure_block(eb, current_tick, store, &mut fn_locals)
+                } else {
+                    Ok(StateValue::Unit)
+                }
+            }
+            HirExpr::Match {
+                scrutinee,
+                arms,
+                span,
+            } => {
+                let val = self.eval_expr(scrutinee, current_tick, store, locals)?;
+                for arm in arms {
+                    let mut bound = locals.clone();
+                    if match_pattern(&arm.pattern, &val, &mut bound) {
+                        return self.eval_expr(&arm.body, current_tick, store, &bound);
+                    }
+                }
+                Err(vec![Diagnostic::error(
+                    format!("Non-exhaustive match for value {}", val),
+                    *span,
+                )
+                .with_code(codes::PATTERN_MATCH_ERROR)])
+            }
+            HirExpr::Call(name, args) => {
+                let mut eval_args = Vec::with_capacity(args.len());
+                for a in args {
+                    eval_args.push(self.eval_expr(a, current_tick, store, locals)?);
+                }
+                match name.as_str() {
+                    "sin" => match eval_args.first() {
+                        Some(StateValue::Float(f)) => Ok(StateValue::Float(f.sin())),
+                        _ => Err(vec![Diagnostic::error("sin() expects Float", Span::default())]),
+                    },
+                    "cos" => match eval_args.first() {
+                        Some(StateValue::Float(f)) => Ok(StateValue::Float(f.cos())),
+                        _ => Err(vec![Diagnostic::error("cos() expects Float", Span::default())]),
+                    },
+                    "sqrt" => match eval_args.first() {
+                        Some(StateValue::Float(f)) => Ok(StateValue::Float(f.sqrt())),
+                        _ => Err(vec![Diagnostic::error("sqrt() expects Float", Span::default())]),
+                    },
+                    "abs" => match eval_args.first() {
+                        Some(StateValue::Float(f)) => Ok(StateValue::Float(f.abs())),
+                        Some(StateValue::Int(i)) => Ok(StateValue::Int(i.abs())),
+                        _ => Err(vec![Diagnostic::error(
+                            "abs() expects Int or Float",
+                            Span::default(),
+                        )]),
+                    },
+                    "min" => match (eval_args.first(), eval_args.get(1)) {
+                        (Some(StateValue::Int(a)), Some(StateValue::Int(b))) => {
+                            Ok(StateValue::Int((*a).min(*b)))
+                        }
+                        (Some(StateValue::Float(a)), Some(StateValue::Float(b))) => {
+                            Ok(StateValue::Float(a.min(*b)))
+                        }
+                        _ => Err(vec![Diagnostic::error("min() type mismatch", Span::default())]),
+                    },
+                    "max" => match (eval_args.first(), eval_args.get(1)) {
+                        (Some(StateValue::Int(a)), Some(StateValue::Int(b))) => {
+                            Ok(StateValue::Int((*a).max(*b)))
+                        }
+                        (Some(StateValue::Float(a)), Some(StateValue::Float(b))) => {
+                            Ok(StateValue::Float(a.max(*b)))
+                        }
+                        _ => Err(vec![Diagnostic::error("max() type mismatch", Span::default())]),
+                    },
+                    "len" => match eval_args.first() {
+                        Some(StateValue::List(v) | StateValue::Tuple(v)) => {
+                            Ok(StateValue::Int(v.len() as i64))
+                        }
+                        Some(StateValue::Map(m)) => Ok(StateValue::Int(m.len() as i64)),
+                        Some(StateValue::String(s)) => Ok(StateValue::Int(s.len() as i64)),
+                        _ => Err(vec![Diagnostic::error("len() type mismatch", Span::default())]),
+                    },
+                    "push" => match (eval_args.first(), eval_args.get(1)) {
+                        (Some(StateValue::List(v)), Some(item)) => {
+                            let mut next = v.clone();
+                            next.push(item.clone());
+                            Ok(StateValue::List(next))
+                        }
+                        _ => Err(vec![Diagnostic::error("push() expects List and item", Span::default())]),
+                    },
+                    "map_new" => Ok(StateValue::Map(BTreeMap::new())),
+                    "map_get" => match (eval_args.first(), eval_args.get(1)) {
+                        (Some(StateValue::Map(m)), Some(StateValue::String(k))) => {
+                            if let Some(v) = m.get(k) {
+                                Ok(StateValue::Enum {
+                                    enum_name: "Option".to_string(),
+                                    variant: "Some".to_string(),
+                                    payload: vec![v.clone()],
+                                })
+                            } else {
+                                Ok(StateValue::Enum {
+                                    enum_name: "Option".to_string(),
+                                    variant: "None".to_string(),
+                                    payload: Vec::new(),
+                                })
+                            }
+                        }
+                        _ => Err(vec![Diagnostic::error("map_get() expects Map and String", Span::default())]),
+                    },
+                    "map_set" => match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
+                        (
+                            Some(StateValue::Map(m)),
+                            Some(StateValue::String(k)),
+                            Some(val),
+                        ) => {
+                            let mut next = m.clone();
+                            next.insert(k.clone(), val.clone());
+                            Ok(StateValue::Map(next))
+                        }
+                        _ => Err(vec![Diagnostic::error(
+                            "map_set() expects Map, String, Value",
+                            Span::default(),
+                        )]),
+                    },
+                    _ => {
+                        if let Some(func) = self.functions.get(name).copied() {
+                            let mut fn_locals = BTreeMap::new();
+                            for (p, v) in func.params.iter().zip(eval_args.into_iter()) {
+                                fn_locals.insert(p.name.clone(), v);
+                            }
+                            self.eval_pure_block(&func.body, current_tick, store, &mut fn_locals)
+                        } else {
+                            Err(vec![Diagnostic::error(
+                                format!("Unknown function '{}'", name),
+                                Span::default(),
+                            )])
+                        }
+                    }
+                }
+            }
+            HirExpr::Quantified(q, _var, body) => {
+                let max_t = store.max_tick();
+                match q {
+                    Quantifier::Forall => {
+                        for t in 0..=max_t {
+                            let val = self.eval_expr(body, t, store, locals)?;
+                            if !val.is_truthy() {
+                                return Ok(StateValue::Bool(false));
+                            }
+                        }
+                        Ok(StateValue::Bool(true))
+                    }
+                    Quantifier::Exists => {
+                        for t in 0..=max_t {
+                            let val = self.eval_expr(body, t, store, locals)?;
+                            if val.is_truthy() {
+                                return Ok(StateValue::Bool(true));
+                            }
+                        }
+                        Ok(StateValue::Bool(false))
+                    }
+                }
+            }
+        }
+    }
+
+    fn eval_pure_block(
+        &self,
+        block: &HirBlock,
+        current_tick: i64,
+        store: &StateStore,
+        fn_locals: &mut BTreeMap<String, StateValue>,
+    ) -> Result<StateValue, Vec<Diagnostic>> {
+        let mut last = StateValue::Unit;
+        for s in &block.stmts {
+            match s {
+                HirStmt::Let(l) => {
+                    let v = self.eval_expr(&l.value, current_tick, store, fn_locals)?;
+                    fn_locals.insert(l.name.clone(), v);
+                }
+                HirStmt::Return(Some(e), _) => {
+                    return self.eval_expr(e, current_tick, store, fn_locals);
+                }
+                HirStmt::Return(None, _) => return Ok(StateValue::Unit),
+                HirStmt::Expr(e) => {
+                    last = self.eval_expr(e, current_tick, store, fn_locals)?;
+                }
+                HirStmt::Assert(e, span) => {
+                    let v = self.eval_expr(e, current_tick, store, fn_locals)?;
+                    if !v.is_truthy() {
+                        return Err(vec![Diagnostic::error(
+                            "Assertion failed in function",
+                            *span,
+                        )]);
+                    }
+                }
+                HirStmt::Assume(e, _) => {
+                    let v = self.eval_expr(e, current_tick, store, fn_locals)?;
+                    if !v.is_truthy() {
+                        return Ok(StateValue::Unit);
+                    }
+                }
+                HirStmt::If {
+                    cond,
+                    then_block,
+                    else_block,
+                    ..
+                } => {
+                    let c = self.eval_expr(cond, current_tick, store, fn_locals)?;
+                    if c.is_truthy() {
+                        last = self.eval_pure_block(then_block, current_tick, store, fn_locals)?;
+                    } else if let Some(eb) = else_block {
+                        last = self.eval_pure_block(eb, current_tick, store, fn_locals)?;
+                    }
+                }
+                HirStmt::For {
+                    var,
+                    start,
+                    end,
+                    body,
+                    ..
+                } => {
+                    if let (StateValue::Int(a), StateValue::Int(b)) = (
+                        self.eval_expr(start, current_tick, store, fn_locals)?,
+                        self.eval_expr(end, current_tick, store, fn_locals)?,
+                    ) {
+                        for i in a..b {
+                            fn_locals.insert(var.clone(), StateValue::Int(i));
+                            last = self.eval_pure_block(body, current_tick, store, fn_locals)?;
+                        }
+                        fn_locals.remove(var);
+                    }
+                }
+                HirStmt::While { cond, body, span } => {
+                    let mut iters = 0usize;
+                    while self.eval_expr(cond, current_tick, store, fn_locals)?.is_truthy() {
+                        if iters >= MAX_WHILE_ITERATIONS {
+                            return Err(vec![Diagnostic::error(
+                                "While loop exceeded maximum bound",
+                                *span,
+                            )
+                            .with_code(codes::LOOP_BOUND_EXCEEDED)]);
+                        }
+                        last = self.eval_pure_block(body, current_tick, store, fn_locals)?;
+                        iters += 1;
+                    }
+                }
+            }
+        }
+        Ok(last)
+    }
+
+    fn eval_binary(
+        &self,
+        op: HirBinaryOp,
+        lhs: StateValue,
+        rhs: StateValue,
+    ) -> Result<StateValue, Vec<Diagnostic>> {
+        use HirBinaryOp::*;
+        const EPS: f64 = 1e-9;
+        match (op, lhs, rhs) {
+            (Add, StateValue::Int(a), StateValue::Int(b)) => Ok(StateValue::Int(a + b)),
+            (Sub, StateValue::Int(a), StateValue::Int(b)) => Ok(StateValue::Int(a - b)),
+            (Mul, StateValue::Int(a), StateValue::Int(b)) => Ok(StateValue::Int(a * b)),
+            (Div, StateValue::Int(a), StateValue::Int(b)) => {
+                if b == 0 {
+                    Err(vec![Diagnostic::error("Division by zero", Span::default())])
+                } else {
+                    Ok(StateValue::Int(a / b))
+                }
+            }
+            (Mod, StateValue::Int(a), StateValue::Int(b)) => {
+                if b == 0 {
+                    Err(vec![Diagnostic::error("Modulo by zero", Span::default())])
+                } else {
+                    Ok(StateValue::Int(a % b))
+                }
+            }
+            (Eq, StateValue::Int(a), StateValue::Int(b)) => Ok(StateValue::Bool(a == b)),
+            (Ne, StateValue::Int(a), StateValue::Int(b)) => Ok(StateValue::Bool(a != b)),
+            (Lt, StateValue::Int(a), StateValue::Int(b)) => Ok(StateValue::Bool(a < b)),
+            (Le, StateValue::Int(a), StateValue::Int(b)) => Ok(StateValue::Bool(a <= b)),
+            (Gt, StateValue::Int(a), StateValue::Int(b)) => Ok(StateValue::Bool(a > b)),
+            (Ge, StateValue::Int(a), StateValue::Int(b)) => Ok(StateValue::Bool(a >= b)),
+
+            (Add, StateValue::Float(a), StateValue::Float(b)) => Ok(StateValue::Float(a + b)),
+            (Sub, StateValue::Float(a), StateValue::Float(b)) => Ok(StateValue::Float(a - b)),
+            (Mul, StateValue::Float(a), StateValue::Float(b)) => Ok(StateValue::Float(a * b)),
+            (Div, StateValue::Float(a), StateValue::Float(b)) => {
+                if b == 0.0 {
+                    Err(vec![Diagnostic::error("Division by zero", Span::default())])
+                } else {
+                    Ok(StateValue::Float(a / b))
+                }
+            }
+            (Mod, StateValue::Float(a), StateValue::Float(b)) => Ok(StateValue::Float(a % b)),
+            (Eq, StateValue::Float(a), StateValue::Float(b)) => {
+                Ok(StateValue::Bool((a - b).abs() < EPS))
+            }
+            (Ne, StateValue::Float(a), StateValue::Float(b)) => {
+                Ok(StateValue::Bool((a - b).abs() >= EPS))
+            }
+            (Lt, StateValue::Float(a), StateValue::Float(b)) => Ok(StateValue::Bool(a < b)),
+            (Le, StateValue::Float(a), StateValue::Float(b)) => Ok(StateValue::Bool(a <= b)),
+            (Gt, StateValue::Float(a), StateValue::Float(b)) => Ok(StateValue::Bool(a > b)),
+            (Ge, StateValue::Float(a), StateValue::Float(b)) => Ok(StateValue::Bool(a >= b)),
+
+            (Add, StateValue::String(a), StateValue::String(b)) => {
+                Ok(StateValue::String(format!("{}{}", a, b)))
+            }
+            (Eq, StateValue::String(a), StateValue::String(b)) => Ok(StateValue::Bool(a == b)),
+            (Ne, StateValue::String(a), StateValue::String(b)) => Ok(StateValue::Bool(a != b)),
+
+            (Eq, StateValue::Bool(a), StateValue::Bool(b)) => Ok(StateValue::Bool(a == b)),
+            (Ne, StateValue::Bool(a), StateValue::Bool(b)) => Ok(StateValue::Bool(a != b)),
+            (And, StateValue::Bool(a), StateValue::Bool(b)) => Ok(StateValue::Bool(a && b)),
+            (Or, StateValue::Bool(a), StateValue::Bool(b)) => Ok(StateValue::Bool(a || b)),
+
+            (Eq, a, b) => Ok(StateValue::Bool(a == b)),
+            (Ne, a, b) => Ok(StateValue::Bool(a != b)),
+
+            _ => Err(vec![Diagnostic::error(
+                "Type mismatch in binary operation",
+                Span::default(),
+            )]),
+        }
+    }
+
+    fn eval_unary(&self, op: HirUnaryOp, val: StateValue) -> Result<StateValue, Vec<Diagnostic>> {
+        use HirUnaryOp::*;
+        match (op, val) {
+            (Neg, StateValue::Int(i)) => Ok(StateValue::Int(-i)),
+            (Neg, StateValue::Float(f)) => Ok(StateValue::Float(-f)),
+            (Not, StateValue::Bool(b)) => Ok(StateValue::Bool(!b)),
+            _ => Err(vec![Diagnostic::error(
+                "Type mismatch in unary operation",
+                Span::default(),
+            )]),
+        }
+    }
+}
+
+fn match_pattern(
+    pat: &HirPattern,
+    val: &StateValue,
+    bound: &mut BTreeMap<String, StateValue>,
+) -> bool {
+    match pat {
+        HirPattern::Wildcard => true,
+        HirPattern::Var(name) => {
+            bound.insert(name.clone(), val.clone());
+            true
+        }
+        HirPattern::Literal(lit) => match (lit, val) {
+            (HirLiteral::Int(a), StateValue::Int(b)) => a == b,
+            (HirLiteral::Float(a), StateValue::Float(b)) => (a - b).abs() < 1e-9,
+            (HirLiteral::Bool(a), StateValue::Bool(b)) => a == b,
+            (HirLiteral::String(a), StateValue::String(b)) => a == b,
+            _ => false,
+        },
+        HirPattern::Tuple(pats) => match val {
+            StateValue::Tuple(elems) if pats.len() == elems.len() => pats
+                .iter()
+                .zip(elems.iter())
+                .all(|(p, e)| match_pattern(p, e, bound)),
+            _ => false,
+        },
+        HirPattern::Variant {
+            enum_name,
+            variant,
+            bindings,
+        } => match val {
+            StateValue::Enum {
+                enum_name: ve,
+                variant: vv,
+                payload,
+            } => {
+                (enum_name.is_empty() || enum_name == ve)
+                    && variant == vv
+                    && bindings.len() == payload.len()
+                    && bindings
+                        .iter()
+                        .zip(payload.iter())
+                        .all(|(p, v)| match_pattern(p, v, bound))
+            }
+            _ => false,
+        },
+    }
+}
+
+fn default_param_value(ty: &HirType) -> StateValue {
+    match ty {
+        HirType::Int => StateValue::Int(100),
+        HirType::Float => StateValue::Float(1.0),
+        HirType::Bool => StateValue::Bool(true),
+        HirType::String => StateValue::String(String::new()),
+        HirType::Temporal(inner) => default_param_value(inner),
+        HirType::Generic(_, _) | HirType::Tuple(_) | HirType::Custom(_) | HirType::Any => {
+            StateValue::Int(0)
+        }
+    }
+}
+
+#[derive(Debug)]
+struct ConstraintViolation {
+    constraint_name: String,
+    tick: i64,
+    value: String,
+    span: Span,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use veyl_hir::lower_module;
+    use veyl_syntax::{parse_file, span::FileId};
+
+    #[test]
+    fn test_solver_forks_prunes_and_converges() {
+        let src = r#"
+state Balance(t) : Int = 1000
+
+constraint NonNeg {
+  forall t: Balance(t) >= 0
+}
+
+branch settle(amount: Int) {
+  commit ~> Balance(t + 1) = Balance(t) - amount
+  revert ~> Balance(t + 1) = Balance(t)
+}
+
+fn main() {
+  settle(400)
+  settle(700)
+}
+"#;
+        let parsed = parse_file(FileId::new(0), src);
+        assert!(parsed.errors.is_empty());
+        let hir = lower_module(parsed.module).unwrap();
+
+        let res1 = solve_module(&hir).unwrap();
+        let res2 = solve_module(&hir).unwrap();
+
+        assert_eq!(res1.timelines.len(), 3);
+        assert_eq!(res1.pruned.len(), 1);
+        assert_eq!(res1.pruned[0].constraint_name, "NonNeg");
+        assert_eq!(res1.pruned[0].violation_tick, 2);
+        assert_eq!(res1.pruned[0].violation_value, "Balance=-100");
+
+        let hashes1: Vec<_> = res1
+            .timelines
+            .iter()
+            .map(|(id, tl)| (*id, tl.store.get_hash(tl.store.max_tick())))
+            .collect();
+        let hashes2: Vec<_> = res2
+            .timelines
+            .iter()
+            .map(|(id, tl)| (*id, tl.store.get_hash(tl.store.max_tick())))
+            .collect();
+        assert_eq!(hashes1, hashes2);
+    }
+
+    #[test]
+    fn test_solver_v02_control_flow_match_tests() {
+        let src = r#"
+enum Mode { Hold, Release(Int) }
+state Balance(t) : Int = 500
+
+constraint NonNeg {
+  forall t in 0..10: Balance(t) >= 0
+}
+
+branch release(amount: Int) {
+  commit ~> Balance(t + 1) = Balance(t) - amount
+  revert ~> Balance(t + 1) = Balance(t)
+}
+
+fn pick(m: Mode) : Int {
+  return match m {
+    Mode::Hold => 0,
+    Mode::Release(x) => x,
+  }
+}
+
+fn main() {
+  let amt = pick(Mode::Release(200))
+  for i in 0..2 {
+    if amt > 0 {
+      release(amt)
+    }
+  }
+}
+
+test pass_case {
+  release(200)
+  assert Balance(1) >= 0
+}
+
+test fail_case {
+  assert false
+}
+"#;
+        let parsed = parse_file(FileId::new(0), src);
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        let hir = lower_module(parsed.module).unwrap();
+        let res = solve_module(&hir).unwrap();
+        assert!(!res.timelines.is_empty());
+
+        let tests = run_module_tests(&hir).unwrap();
+        assert_eq!(tests.len(), 2);
+        assert!(tests[0].passed);
+        assert!(!tests[1].passed);
+    }
+}

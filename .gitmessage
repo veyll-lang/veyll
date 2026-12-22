@@ -1,0 +1,8 @@
+# <type>(<scope>): <subject>
+#
+# Types: feat, fix, docs, refactor, test, chore, ci, perf
+# Scopes: syntax, hir, solver, runtime, diag, veylc, veyl, std, examples
+#
+# Body: Explain *what* changed and *why* (including temporal semantics impact).
+#
+# Refs: #issue

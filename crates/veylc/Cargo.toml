@@ -1,0 +1,23 @@
+[package]
+name = "veylc"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+description = "Veyll compiler binary (check, solve, compile, emit-ir)"
+
+[dependencies]
+veyl-syntax = { path = "../veyl-syntax" }
+veyl-hir = { path = "../veyl-hir" }
+veyl-solver = { path = "../veyl-solver" }
+veyl-runtime = { path = "../veyl-runtime" }
+veyl-diag = { path = "../veyl-diag" }
+clap = { workspace = true }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+console = { workspace = true }
+indoc = { workspace = true }
+hex = "0.4"
+termcolor = "1.4"

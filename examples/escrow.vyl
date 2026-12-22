@@ -1,0 +1,55 @@
+// Veyll v0.2 — Escrow Example
+// Demonstrates std imports, structs, enums, match, bounded loops, invariants, and test blocks
+
+use std::math
+
+struct Transfer {
+  from: String,
+  amount: Int,
+}
+
+enum EscrowMode {
+  Hold,
+  Release(Int),
+}
+
+state EscrowBalance(t) : Int = 1000
+
+invariant NonNegativeEscrow {
+  forall t in 0..10: EscrowBalance(t) >= 0
+}
+
+branch release(amount: Int) {
+  commit ~> EscrowBalance(t + 1) = EscrowBalance(t) - amount
+  revert ~> EscrowBalance(t + 1) = EscrowBalance(t)
+}
+
+fn resolve_amount(mode: EscrowMode, tr: Transfer) : Int {
+  let base = match mode {
+    EscrowMode::Hold => 0,
+    EscrowMode::Release(bonus) => tr.amount + bonus,
+  }
+  return clamp_nonneg(base)
+}
+
+fn main() {
+  let tr = Transfer { from: "treasury", amount: 300 }
+  let amt = resolve_amount(EscrowMode::Release(100), tr)
+  for i in 0..3 {
+    if amt > 0 {
+      release(amt)
+    }
+  }
+}
+
+test escrow_safe_release {
+  release(400)
+  release(400)
+  assert EscrowBalance(2) >= 0
+}
+
+test escrow_overdraw_pruned {
+  release(600)
+  release(600)
+  assert EscrowBalance(2) == 0 || EscrowBalance(2) == 400 || EscrowBalance(2) == 1000
+}

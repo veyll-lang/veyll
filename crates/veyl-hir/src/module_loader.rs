@@ -1,0 +1,180 @@
+//! Multi-file module & `std::*` loader for Veyll v0.2.
+
+use crate::{lower_module, HirModule};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use veyl_diag::{codes, Diagnostic, Label, Severity};
+use veyl_syntax::ast::{Item, Module};
+use veyl_syntax::parse_file;
+use veyl_syntax::span::{FileId, SourceMap, Span};
+
+/// Load a `.vyl` entry file and recursively resolve `mod` and `use` imports.
+pub fn load_project_module(entry_path: &Path) -> Result<(HirModule, SourceMap), Vec<Diagnostic>> {
+    let mut source_map = SourceMap::new();
+    let mut visited = BTreeSet::new();
+    let mut collected_items = Vec::new();
+
+    let canonical_entry = std::fs::canonicalize(entry_path).map_err(|e| {
+        vec![Diagnostic::error(
+            format!("Failed to locate '{}': {}", entry_path.display(), e),
+            Span::default(),
+        )
+        .with_code(codes::MODULE_NOT_FOUND)]
+    })?;
+
+    load_recursive(
+        &canonical_entry,
+        &canonical_entry,
+        true,
+        &mut source_map,
+        &mut visited,
+        &mut collected_items,
+    )?;
+
+    let merged = Module {
+        file_id: FileId::new(0),
+        items: collected_items,
+        span: Span::default(),
+    };
+
+    let hir = lower_module(merged)?;
+    Ok((hir, source_map))
+}
+
+fn load_recursive(
+    file_path: &Path,
+    entry_path: &Path,
+    is_entry: bool,
+    source_map: &mut SourceMap,
+    visited: &mut BTreeSet<PathBuf>,
+    out_items: &mut Vec<Item>,
+) -> Result<(), Vec<Diagnostic>> {
+    let canonical = std::fs::canonicalize(file_path).unwrap_or_else(|_| file_path.to_path_buf());
+    if !visited.insert(canonical.clone()) {
+        return Ok(());
+    }
+
+    let source = std::fs::read_to_string(&canonical).map_err(|e| {
+        vec![Diagnostic::error(
+            format!("Failed to read module '{}': {}", canonical.display(), e),
+            Span::default(),
+        )
+        .with_code(codes::MODULE_NOT_FOUND)]
+    })?;
+
+    let file_id = source_map.add_file(canonical.display().to_string(), source.clone());
+    let parsed = parse_file(file_id, &source);
+    if !parsed.errors.is_empty() {
+        return Err(parsed
+            .errors
+            .into_iter()
+            .map(|d| Diagnostic {
+                severity: match d.severity {
+                    veyl_syntax::Severity::Error => Severity::Error,
+                    veyl_syntax::Severity::Warning => Severity::Warning,
+                    veyl_syntax::Severity::Note => Severity::Note,
+                },
+                code: None,
+                message: d.message,
+                file_id,
+                span: d.span,
+                labels: d
+                    .labels
+                    .into_iter()
+                    .map(|l| Label::primary(l.span, l.message))
+                    .collect(),
+                notes: d.notes,
+            })
+            .collect());
+    }
+
+    let parent_dir = canonical.parent().unwrap_or_else(|| Path::new("."));
+    let mut local_items = Vec::new();
+
+    for item in parsed.module.items {
+        match item {
+            Item::Mod(m) => {
+                let target = resolve_local_mod(parent_dir, &m.name.0).ok_or_else(|| {
+                    vec![Diagnostic::error(
+                        format!("Module '{}' not found (looked for {}.vyl or {}/mod.vyl)", m.name.0, m.name.0, m.name.0),
+                        m.span,
+                    )
+                    .with_file(file_id)
+                    .with_code(codes::MODULE_NOT_FOUND)]
+                })?;
+                load_recursive(&target, entry_path, false, source_map, visited, out_items)?;
+            }
+            Item::Use(u) => {
+                if let Some(target) = resolve_use_path(parent_dir, entry_path, &u.path) {
+                    load_recursive(&target, entry_path, false, source_map, visited, out_items)?;
+                } else {
+                    let path_str: Vec<&str> = u.path.iter().map(|i| i.0.as_str()).collect();
+                    return Err(vec![Diagnostic::error(
+                        format!("Cannot resolve import '{}'", path_str.join("::")),
+                        u.span,
+                    )
+                    .with_file(file_id)
+                    .with_code(codes::MODULE_NOT_FOUND)]);
+                }
+            }
+            Item::Test(_) if !is_entry => {
+                // Skip unit tests inside imported modules when compiling an entry file
+            }
+            other => local_items.push(other),
+        }
+    }
+
+    out_items.extend(local_items);
+    Ok(())
+}
+
+fn resolve_local_mod(dir: &Path, name: &str) -> Option<PathBuf> {
+    let direct = dir.join(format!("{}.vyl", name));
+    if direct.is_file() {
+        return Some(direct);
+    }
+    let nested = dir.join(name).join("mod.vyl");
+    if nested.is_file() {
+        return Some(nested);
+    }
+    None
+}
+
+fn resolve_use_path(dir: &Path, entry_path: &Path, path: &[veyl_syntax::ast::Ident]) -> Option<PathBuf> {
+    if path.is_empty() {
+        return None;
+    }
+    if path[0].0 == "std" && path.len() >= 2 {
+        let mod_name = &path[1].0;
+        if let Ok(std_env) = std::env::var("VEYLL_STD_PATH") {
+            let candidate = PathBuf::from(std_env).join(format!("{}.vyl", mod_name));
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        // Walk up from entry_path looking for `std/<mod_name>.vyl`
+        let mut cursor = entry_path.parent();
+        while let Some(c) = cursor {
+            let candidate = c.join("std").join(format!("{}.vyl", mod_name));
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+            cursor = c.parent();
+        }
+        return None;
+    }
+
+    // Relative module path: `use foo::bar` -> `<dir>/foo.vyl` or `<dir>/foo/bar.vyl`
+    if path.len() == 1 {
+        return resolve_local_mod(dir, &path[0].0);
+    }
+    let mut cur = dir.to_path_buf();
+    for seg in &path[..path.len() - 1] {
+        let as_file = cur.join(format!("{}.vyl", seg.0));
+        if as_file.is_file() {
+            return Some(as_file);
+        }
+        cur = cur.join(&seg.0);
+    }
+    resolve_local_mod(&cur, &path[path.len() - 1].0)
+}
