@@ -1,0 +1,36 @@
+{
+  "iconDefinitions": {
+    "_vyl_file": {
+      "iconPath": "../assets/icons/veyll-file-icon.svg"
+    },
+    "_vyltrace_file": {
+      "iconPath": "../assets/icons/veyll-vyltrace-file-icon.svg"
+    },
+    "_vylc_file": {
+      "iconPath": "../assets/icons/veyll-vylc-file-icon.svg"
+    },
+    "_vylspec_file": {
+      "iconPath": "../assets/icons/veyll-vylspec-file-icon.svg"
+    },
+    "_vyltest_file": {
+      "iconPath": "../assets/icons/veyll-vyltest-file-icon.svg"
+    },
+    "_veyl_manifest": {
+      "iconPath": "../assets/icons/veyll-manifest-file-icon.svg"
+    },
+    "_veyl_lock": {
+      "iconPath": "../assets/icons/veyll-lock-file-icon.svg"
+    }
+  },
+  "fileExtensions": {
+    "vyl": "_vyl_file",
+    "vyltrace": "_vyltrace_file",
+    "vylc": "_vylc_file",
+    "vylspec": "_vylspec_file",
+    "vyltest": "_vyltest_file"
+  },
+  "fileNames": {
+    "veyl.toml": "_veyl_manifest",
+    "veyl.lock": "_veyl_lock"
+  }
+}

@@ -79,9 +79,12 @@ $ veyl check src/main.vyl
 | Command | Description |
 |---------|-------------|
 | `veyl new <name>` | Scaffold a minimal `.vyl` project with `veyl.toml` and `src/main.vyl` |
-| `veyl check [--timeline=all] [--json] <file.vyl>` | Parse, type-check, verify constraints across all branches |
-| `veyl run [--replay=<hash>] <file.vyl>` | Execute valid timelines deterministically, print final state hashes |
+| `veyl check [--timeline=all] [--verify] [--json] <file.vyl>` | Parse, type-check, and verify temporal constraints (or run symbolic SMT `--verify`) |
+| `veyl run [--replay=<hash>] [--save-trace=<path>] <file.vyl>` | Execute valid timelines deterministically, print state hashes, or export `.vyltrace` |
+| `veyl replay [--verify] <trace.vyltrace>` | Replay and verify Merkle root integrity of a portable `.vyltrace` bundle |
 | `veyl trace <file.vyl>` | Print ASCII timeline branch graph with constraint planes, pruned branches, reversible state diffs |
+| `veyl test <path>` | Run `test` blocks in `.vyl` files |
+| `veyl explain <code>` | Explain compiler and constraint diagnostic codes (`E001`–`E012`) |
 | `veyl fmt <file.vyl>` | Format `.vyl` source files |
 
 ## Architecture

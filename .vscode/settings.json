@@ -1,0 +1,8 @@
+{
+  "files.associations": {
+    "*.vyl": "veyll",
+    "*.vyltest": "veyll",
+    "*.vylspec": "veyll",
+    "*.vyltrace": "json"
+  }
+}
