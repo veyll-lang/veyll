@@ -15,6 +15,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.4] — 2026-12-23
+
+Standard Library Phase S1: production `std::core` module and verification suite.
+
+### Added
+- **`std::core` (`std/core.vyl`):**
+  - Added `INT_MAX`, `INT_MIN`, `VEYLL_PATCH`, and `Ordering` enum (`Less`, `Equal`, `Greater`) with `is_less`, `is_equal`, `is_greater`, and `reverse` methods.
+  - Added `@intrinsic("veyl.core.identity")`, `min_int`, `max_int`, `clamp_int`, `min_float`, `max_float`, `clamp_float`, `cmp_int`, `cmp_float`, `bool_to_int`, `int_to_bool`, `is_negative`, `is_zero`, and `reversible_delta_inv`.
+- **Tests (`std/tests/core.vyltest`):**
+  - Added unit and temporal test suite for `std::core`.
+
+---
+
 ## [0.5.3] — 2026-12-23
 
 Standard Library Phase S1: auto-imported `std::prelude` and `#![no_prelude]` directive.

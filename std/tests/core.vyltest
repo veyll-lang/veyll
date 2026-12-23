@@ -1,0 +1,45 @@
+/// Verification suite for `std::core` (`v0.5.4`)
+
+test core_constants_and_identity {
+  assert VEYLL_MAJOR == 0
+  assert VEYLL_MINOR == 5
+  assert INT_MAX > 0
+  assert INT_MIN < 0
+  assert identity(42) == 42
+  assert identity("veyll") == "veyll"
+  assert id_int(-9) == -9
+}
+
+test core_predicates_and_ordering {
+  assert is_positive(5)
+  assert !is_positive(0)
+  assert is_negative(-1)
+  assert is_zero(0)
+
+  let lt = cmp_int(3, 8)
+  let eq = cmp_int(8, 8)
+  let gt = cmp_int(12, 8)
+  assert lt.is_less()
+  assert eq.is_equal()
+  assert gt.is_greater()
+  assert lt.reverse().is_greater()
+  assert eq.reverse().is_equal()
+  assert gt.reverse().is_less()
+
+  assert cmp_float(1.5, 2.5).is_less()
+  assert cmp_float(2.5, 2.5).is_equal()
+  assert cmp_float(3.5, 2.5).is_greater()
+}
+
+test core_bounds_and_conversions {
+  assert min_int(4, 9) == 4
+  assert max_int(4, 9) == 9
+  assert clamp_int(15, 0, 10) == 10
+  assert clamp_int(-3, 0, 10) == 0
+  assert clamp_float(1.5, 0.0, 1.0) == 1.0
+  assert bool_to_int(true) == 1
+  assert bool_to_int(false) == 0
+  assert int_to_bool(7)
+  assert !int_to_bool(0)
+  assert reversible_delta_inv(25) == -25
+}
