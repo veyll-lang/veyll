@@ -426,3 +426,70 @@ fn test_std_phase_s1_quality_gates() {
     assert!(run1.status.success());
     assert_eq!(run1.stdout, run2.stdout, "decimal_ledger replay must be deterministic");
 }
+
+#[test]
+fn test_std_collections_string_iter_fmt_quality_gates() {
+    let root = repo_root();
+    let pid = std::process::id();
+
+    let modules = [
+        "std/collections.vyl",
+        "std/string.vyl",
+        "std/iter.vyl",
+        "std/fmt.vyl",
+        "examples/orderbook.vyl",
+    ];
+    for rel in modules {
+        let p = root.join(rel);
+        let check = Command::new(veyl_bin()).arg("check").arg(&p).output().unwrap();
+        assert!(
+            check.status.success(),
+            "veyl check {} failed: {}",
+            rel,
+            String::from_utf8_lossy(&check.stderr)
+        );
+
+        let doc_out_path = std::env::temp_dir().join(format!(
+            "veyll_s2_doc_{}_{}.md",
+            pid,
+            rel.replace('/', "_")
+        ));
+        let doc = Command::new(veyl_bin())
+            .args(["doc", "--format", "md", "-o"])
+            .arg(&doc_out_path)
+            .arg(&p)
+            .output()
+            .unwrap();
+        assert!(doc.status.success(), "veyl doc {} failed", rel);
+        let md = std::fs::read_to_string(&doc_out_path).unwrap();
+        assert!(!md.trim().is_empty(), "empty doc output for {}", rel);
+        let _ = std::fs::remove_file(&doc_out_path);
+    }
+
+    let tests = [
+        "std/tests/collections_list.vyltest",
+        "std/tests/collections_map.vyltest",
+        "std/tests/collections_ds.vyltest",
+        "std/tests/string.vyltest",
+        "std/tests/iter.vyltest",
+        "std/tests/fmt.vyltest",
+        "examples/orderbook.vyl",
+    ];
+    for rel in tests {
+        let p = root.join(rel);
+        let t = Command::new(veyl_bin()).arg("test").arg(&p).output().unwrap();
+        assert!(
+            t.status.success(),
+            "veyl test {} failed: {}\n{}",
+            rel,
+            String::from_utf8_lossy(&t.stdout),
+            String::from_utf8_lossy(&t.stderr)
+        );
+    }
+
+    let orderbook = root.join("examples/orderbook.vyl");
+    let run1 = Command::new(veyl_bin()).arg("run").arg(&orderbook).output().unwrap();
+    let run2 = Command::new(veyl_bin()).arg("run").arg(&orderbook).output().unwrap();
+    assert!(run1.status.success());
+    assert_eq!(run1.stdout, run2.stdout, "orderbook replay must be deterministic");
+}

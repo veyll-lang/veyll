@@ -1,0 +1,44 @@
+/// Veyll `examples/orderbook.vyl` — Deterministic orderbook matching with temporal invariants.
+
+use std::collections
+use std::string
+use std::iter
+use std::fmt
+
+state Liquidity(t) : Int = 5000
+state MatchedVolume(t) : Int = 0
+
+constraint NonNegativeLiquidity {
+  forall t: Liquidity(t) >= 0
+}
+
+constraint TotalVolumeConserved {
+  forall t: Liquidity(t) + MatchedVolume(t) == 5000
+}
+
+branch match_order(qty: Int) {
+  commit ~> Liquidity(t + 1) = Liquidity(t) - qty
+  commit ~> MatchedVolume(t + 1) = MatchedVolume(t) + qty
+  revert ~> Liquidity(t + 1) = Liquidity(t)
+  revert ~> MatchedVolume(t + 1) = MatchedVolume(t)
+}
+
+fn main() {
+  let raw_orders = str_split("400,600,1000", ",")
+  let qtys = iter_map(raw_orders, |s| parse_int_or(s, 0))
+  let total_qty = iter_sum(qtys)
+  match_order(total_qty)
+}
+
+test orderbook_collections_string_iter_fmt {
+  let raw = str_split("100,250,150", ",")
+  let qtys = iter_map(raw, |s| parse_int_or(s, 0))
+  let large = iter_filter(qtys, |q| q >= 150)
+  assert large.len() == 2
+  assert iter_sum(large) == 400
+
+  let book0 : Map<String, Int> = map_empty()
+  let book1 = map_insert(map_insert(book0, "bid", 250), "ask", 150)
+  assert map_get_or_int(book1, "bid", 0) == 250
+  assert format_verified(format_row("bid", "250", 5)) == "● bid   | 250"
+}

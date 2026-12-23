@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.20] — 2026-12-23
+
+Standard library quality gates, `examples/orderbook.vyl`, `veyl doc` verification, and deterministic replay checks for `collections`, `string`, `iter`, and `fmt`.
+
+### Added
+- **Examples (`examples/orderbook.vyl`):**
+  - Added deterministic orderbook example combining `std::collections`, `std::string`, `std::iter`, `std::fmt`, and closures with temporal conservation invariants.
+- **Quality Gates (`crates/veyl/tests/integration.rs`):**
+  - Added `test_std_collections_string_iter_fmt_quality_gates` verifying `veyl check`, `veyl doc --format md`, all 6 `.vyltest` suites (`collections_list`, `collections_map`, `collections_ds`, `string`, `iter`, `fmt`), and byte-identical double-run replay on `examples/orderbook.vyl`.
+- **Documentation (`std/PLAN.md`, `std/core.vyl`):**
+  - Updated `std/PLAN.md` completion status (`v0.5.11`–`v0.5.20`) and bumped `VEYLL_PATCH` to `20`.
+
+---
+
 ## [0.5.19] — 2026-12-23
 
 Production formatting, padding, hexadecimal, and geometric accessibility markers in `std::fmt`.

@@ -105,7 +105,7 @@ To support the full `std/` surface cleanly in `.vyl`, the compiler and runtime r
 | Phase | Target Version | Modules Delivered | Compiler / Runtime Enablers |
 | :--- | :--- | :--- | :--- |
 | **Phase S1** | `v0.5.1` – `v0.5.10` (**Completed**) | `prelude`, `core`, `option`, `result`, `math` (int/float/interval), `decimal` | `@intrinsic` declarations, auto-imported `std::prelude`, `#![no_prelude]`, selective `use` imports, recursive generic unification |
-| **Phase S2** | `v0.6.0` | `collections` (`List`, `Map`, `Set`, `Deque`, `RingBuffer`), `string`, `iter`, `fmt` | Closures (`\|x\| ...`), generic `impl<T>`, ordered persistent backing intrinsics |
+| **Phase S2** | `v0.5.11` – `v0.5.20` (**Completed**) | `collections` (`List`, `Map`, `IntSet`, `IntDeque`, `RingBuffer`), `string`, `iter`, `fmt` | Closures (`\|x\| ...`), higher-order `Fn` calls, persistent collection & UTF-8 string intrinsics |
 | **Phase S3** | `v0.7.0` | `time`, `temporal`, `hash` (BLAKE3, SHA-256, `MerkleProof`, seeded PRNG), `state_machine` | Temporal combinator lowering in `veyl-solver`, cryptographic intrinsics in `veyl-runtime` & `veyl-codegen` |
 | **Phase S4** | `v0.8.0` – `v1.0.0` | `sync`, `json`, `io` (`EffectLog`, `VirtualFs`), `testing`, `physics` | Replayable effect log hooks in `veyl run --replay`, property-test shrinking in `veyl test` |
 
