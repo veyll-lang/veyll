@@ -1,0 +1,32 @@
+/// Verification suite for `std::string` (`v0.5.15`)
+
+use std::string
+
+test string_utf8_and_queries {
+  assert is_empty_str("")
+  assert !is_empty_str("veyll")
+  assert concat_with("a", "::", "b") == "a::b"
+
+  let arrow = "● ▲ ✕"
+  assert str_chars_count(arrow) == 5
+  assert str_len_bytes(arrow) > 5
+
+  assert str_contains("temporal-constraint", "constraint")
+  assert str_starts_with("veyll-lang", "veyll")
+  assert str_ends_with("ledger.vyl", ".vyl")
+}
+
+test string_transforms_split_join_slice {
+  assert str_trim("  veyll  ") == "veyll"
+  assert str_to_upper("veyll") == "VEYLL"
+  assert str_to_lower("VEYLL") == "veyll"
+  assert str_repeat("ab", 3) == "ababab"
+  assert str_replace("t+0 -> t+1", "t+0", "t0") == "t0 -> t+1"
+  assert str_slice_chars("●veyll✕", 1, 6) == "veyll"
+
+  let parts = str_split("a,b,c", ",")
+  assert parts.len() == 3
+  assert parts[0] == "a"
+  assert parts[2] == "c"
+  assert str_join(parts, "|") == "a|b|c"
+}

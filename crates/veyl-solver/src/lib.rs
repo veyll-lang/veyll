@@ -1532,6 +1532,98 @@ impl<'a> Solver<'a> {
                 Some(StateValue::Map(m)) => Ok(StateValue::Int(m.len() as i64)),
                 _ => Err(vec![Diagnostic::error("veyl.map.len expects Map", span)]),
             },
+            "veyl.str.len_bytes" => match args.first() {
+                Some(StateValue::String(s)) => Ok(StateValue::Int(s.len() as i64)),
+                _ => Err(vec![Diagnostic::error("veyl.str.len_bytes expects String", span)]),
+            },
+            "veyl.str.chars_count" => match args.first() {
+                Some(StateValue::String(s)) => Ok(StateValue::Int(s.chars().count() as i64)),
+                _ => Err(vec![Diagnostic::error("veyl.str.chars_count expects String", span)]),
+            },
+            "veyl.str.contains" => match (args.first(), args.get(1)) {
+                (Some(StateValue::String(s)), Some(StateValue::String(pat))) => {
+                    Ok(StateValue::Bool(s.contains(pat.as_str())))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.str.contains expects (String, String)", span)]),
+            },
+            "veyl.str.starts_with" => match (args.first(), args.get(1)) {
+                (Some(StateValue::String(s)), Some(StateValue::String(pat))) => {
+                    Ok(StateValue::Bool(s.starts_with(pat.as_str())))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.str.starts_with expects (String, String)", span)]),
+            },
+            "veyl.str.ends_with" => match (args.first(), args.get(1)) {
+                (Some(StateValue::String(s)), Some(StateValue::String(pat))) => {
+                    Ok(StateValue::Bool(s.ends_with(pat.as_str())))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.str.ends_with expects (String, String)", span)]),
+            },
+            "veyl.str.trim" => match args.first() {
+                Some(StateValue::String(s)) => Ok(StateValue::String(s.trim().to_string())),
+                _ => Err(vec![Diagnostic::error("veyl.str.trim expects String", span)]),
+            },
+            "veyl.str.split" => match (args.first(), args.get(1)) {
+                (Some(StateValue::String(s)), Some(StateValue::String(sep))) => {
+                    let parts = if sep.is_empty() {
+                        s.chars().map(|c| StateValue::String(c.to_string())).collect()
+                    } else {
+                        s.split(sep.as_str())
+                            .map(|p| StateValue::String(p.to_string()))
+                            .collect()
+                    };
+                    Ok(StateValue::List(parts))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.str.split expects (String, String)", span)]),
+            },
+            "veyl.str.join" => match (args.first(), args.get(1)) {
+                (Some(StateValue::List(xs)), Some(StateValue::String(sep))) => {
+                    let mut parts = Vec::with_capacity(xs.len());
+                    for x in xs {
+                        match x {
+                            StateValue::String(s) => parts.push(s.as_str()),
+                            _ => return Err(vec![Diagnostic::error("veyl.str.join expects List<String>", span)]),
+                        }
+                    }
+                    Ok(StateValue::String(parts.join(sep.as_str())))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.str.join expects (List<String>, String)", span)]),
+            },
+            "veyl.str.replace" => match (args.first(), args.get(1), args.get(2)) {
+                (
+                    Some(StateValue::String(s)),
+                    Some(StateValue::String(from)),
+                    Some(StateValue::String(to)),
+                ) => Ok(StateValue::String(s.replace(from.as_str(), to.as_str()))),
+                _ => Err(vec![Diagnostic::error("veyl.str.replace expects (String, String, String)", span)]),
+            },
+            "veyl.str.slice_chars" => match (args.first(), args.get(1), args.get(2)) {
+                (Some(StateValue::String(s)), Some(StateValue::Int(start)), Some(StateValue::Int(end))) => {
+                    let chars: Vec<char> = s.chars().collect();
+                    let len = chars.len();
+                    let lo = (*start).max(0) as usize;
+                    let hi = (*end).max(0) as usize;
+                    let lo = lo.min(len);
+                    let hi = hi.min(len).max(lo);
+                    let out: String = chars[lo..hi].iter().collect();
+                    Ok(StateValue::String(out))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.str.slice_chars expects (String, Int, Int)", span)]),
+            },
+            "veyl.str.to_upper" => match args.first() {
+                Some(StateValue::String(s)) => Ok(StateValue::String(s.to_uppercase())),
+                _ => Err(vec![Diagnostic::error("veyl.str.to_upper expects String", span)]),
+            },
+            "veyl.str.to_lower" => match args.first() {
+                Some(StateValue::String(s)) => Ok(StateValue::String(s.to_lowercase())),
+                _ => Err(vec![Diagnostic::error("veyl.str.to_lower expects String", span)]),
+            },
+            "veyl.str.repeat" => match (args.first(), args.get(1)) {
+                (Some(StateValue::String(s)), Some(StateValue::Int(n))) => {
+                    let count = (*n).clamp(0, 100_000) as usize;
+                    Ok(StateValue::String(s.repeat(count)))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.str.repeat expects (String, Int)", span)]),
+            },
             _ => Err(vec![Diagnostic::error(
                 format!("Unknown intrinsic '{}'", name),
                 span,

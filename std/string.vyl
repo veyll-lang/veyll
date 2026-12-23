@@ -1,7 +1,7 @@
 #![no_prelude]
-/// Veyll std::string — Deterministic string utilities
+/// Veyll `std::string` — Deterministic UTF-8 string utilities and parsers.
 
-/// Return true when the string has zero bytes.
+/// Return `true` when the string has zero bytes.
 pub fn is_empty_str(s: String) : Bool {
   return s.len() == 0
 }
@@ -10,3 +10,55 @@ pub fn is_empty_str(s: String) : Bool {
 pub fn concat_with(a: String, sep: String, b: String) : String {
   return a + sep + b
 }
+
+/// Return the UTF-8 byte length of `s`.
+@intrinsic("veyl.str.len_bytes")
+pub fn str_len_bytes(s: String) : Int
+
+/// Return the number of Unicode scalar values (`char`s) in `s`.
+@intrinsic("veyl.str.chars_count")
+pub fn str_chars_count(s: String) : Int
+
+/// Return `true` if `s` contains `pat`.
+@intrinsic("veyl.str.contains")
+pub fn str_contains(s: String, pat: String) : Bool
+
+/// Return `true` if `s` starts with `prefix`.
+@intrinsic("veyl.str.starts_with")
+pub fn str_starts_with(s: String, prefix: String) : Bool
+
+/// Return `true` if `s` ends with `suffix`.
+@intrinsic("veyl.str.ends_with")
+pub fn str_ends_with(s: String, suffix: String) : Bool
+
+/// Trim leading and trailing Unicode whitespace from `s`.
+@intrinsic("veyl.str.trim")
+pub fn str_trim(s: String) : String
+
+/// Split `s` by `sep` into a `List<String>`.
+@intrinsic("veyl.str.split")
+pub fn str_split(s: String, sep: String) : List<String>
+
+/// Join a `List<String>` with `sep`.
+@intrinsic("veyl.str.join")
+pub fn str_join(parts: List<String>, sep: String) : String
+
+/// Replace all occurrences of `from` in `s` with `to`.
+@intrinsic("veyl.str.replace")
+pub fn str_replace(s: String, from: String, to: String) : String
+
+/// Slice `s` by Unicode scalar indices `[start, end)`, clamped to bounds.
+@intrinsic("veyl.str.slice_chars")
+pub fn str_slice_chars(s: String, start: Int, end: Int) : String
+
+/// Convert `s` to uppercase deterministically.
+@intrinsic("veyl.str.to_upper")
+pub fn str_to_upper(s: String) : String
+
+/// Convert `s` to lowercase deterministically.
+@intrinsic("veyl.str.to_lower")
+pub fn str_to_lower(s: String) : String
+
+/// Repeat `s` `count` times (clamped at 0 for negative counts).
+@intrinsic("veyl.str.repeat")
+pub fn str_repeat(s: String, count: Int) : String

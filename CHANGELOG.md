@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.15] — 2026-12-23
+
+UTF-8 string intrinsics and core string manipulation utilities in `std::string`.
+
+### Added
+- **String Intrinsics (`veyl-solver`):**
+  - Implemented `veyl.str.{len_bytes,chars_count,contains,starts_with,ends_with,trim,split,join,replace,slice_chars,to_upper,to_lower,repeat}`.
+- **`std::string` (`std/string.vyl`):**
+  - Added `str_len_bytes`, `str_chars_count`, `str_contains`, `str_starts_with`, `str_ends_with`, `str_trim`, `str_split`, `str_join`, `str_replace`, `str_slice_chars`, `str_to_upper`, `str_to_lower`, and `str_repeat`.
+- **Tests (`std/tests/string.vyltest`):**
+  - Added verification suite covering UTF-8 lengths, Unicode scalar slicing, split/join, trim, replace, and case conversion.
+
+---
+
 ## [0.5.14] — 2026-12-23
 
 `IntSet`, `IntDeque`, and bounded `RingBuffer` data structures in `std::collections`.
