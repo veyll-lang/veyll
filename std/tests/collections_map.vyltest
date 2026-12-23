@@ -1,0 +1,38 @@
+/// Verification suite for `std::collections` ordered `Map<String, V>` (`v0.5.13`)
+
+use std::collections
+
+test map_insert_lookup_remove_and_sorted_order {
+  let m0 : Map<String, Int> = map_empty()
+  assert map_is_empty(m0)
+  assert map_len(m0) == 0
+
+  let m1 = map_insert(m0, "zeta", 30)
+  let m2 = map_insert(m1, "alpha", 10)
+  let m3 = map_insert(m2, "mu", 20)
+
+  assert !map_is_empty(m3)
+  assert map_len(m3) == 3
+  assert map_has_key(m3, "alpha")
+  assert !map_has_key(m3, "omega")
+
+  // Keys and values are strictly sorted by key (BTreeMap order)
+  let ks = map_keys(m3)
+  let vs = map_values(m3)
+  assert ks[0] == "alpha"
+  assert ks[1] == "mu"
+  assert ks[2] == "zeta"
+  assert vs[0] == 10
+  assert vs[1] == 20
+  assert vs[2] == 30
+
+  assert map_get_or_int(m3, "mu", -1) == 20
+  assert map_get_or_int(m3, "omega", -1) == -1
+
+  // Overwrite & remove
+  let m4 = map_insert(m3, "mu", 200)
+  assert map_get_or_int(m4, "mu", -1) == 200
+  let m5 = map_remove(m4, "alpha")
+  assert map_len(m5) == 2
+  assert !map_has_key(m5, "alpha")
+}

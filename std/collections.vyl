@@ -65,3 +65,50 @@ pub fn list_first<T>(xs: List<T>) : Option<T> {
 pub fn list_last<T>(xs: List<T>) : Option<T> {
   return list_pop(xs)
 }
+
+// ── Ordered Map<String, V> Operations (BTreeMap Semantics) ────────────────
+
+/// Create an empty deterministic ordered map.
+@intrinsic("veyl.map.new")
+pub fn map_empty<V>() : Map<String, V>
+
+/// Insert or overwrite `key -> val` in `m`, returning a new map.
+@intrinsic("veyl.map.insert")
+pub fn map_insert<V>(m: Map<String, V>, key: String, val: V) : Map<String, V>
+
+/// Remove `key` from `m` if present, returning a new map.
+@intrinsic("veyl.map.remove")
+pub fn map_remove<V>(m: Map<String, V>, key: String) : Map<String, V>
+
+/// Look up `key` in `m`, returning `Option::Some(v)` or `Option::None`.
+@intrinsic("veyl.map.get")
+pub fn map_lookup<V>(m: Map<String, V>, key: String) : Option<V>
+
+/// Return `true` if `m` contains `key`.
+@intrinsic("veyl.map.contains_key")
+pub fn map_has_key<V>(m: Map<String, V>, key: String) : Bool
+
+/// Return all keys of `m` in canonical sorted order.
+@intrinsic("veyl.map.keys")
+pub fn map_keys<V>(m: Map<String, V>) : List<String>
+
+/// Return all values of `m` ordered by their sorted keys.
+@intrinsic("veyl.map.values")
+pub fn map_values<V>(m: Map<String, V>) : List<V>
+
+/// Return the number of entries in `m`.
+@intrinsic("veyl.map.len")
+pub fn map_len<V>(m: Map<String, V>) : Int
+
+/// Return `true` if `m` has zero entries.
+pub fn map_is_empty<V>(m: Map<String, V>) : Bool {
+  return map_len(m) == 0
+}
+
+/// Look up an `Int` key in `m` or return `fallback` if absent.
+pub fn map_get_or_int(m: Map<String, Int>, key: String, fallback: Int) : Int {
+  return match map_lookup(m, key) {
+    Option::Some(v) => v,
+    Option::None => fallback,
+  }
+}

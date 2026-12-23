@@ -1487,6 +1487,51 @@ impl<'a> Solver<'a> {
                 }
                 _ => Err(vec![Diagnostic::error("veyl.list.contains expects (List, item)", span)]),
             },
+            "veyl.map.new" => Ok(StateValue::Map(BTreeMap::new())),
+            "veyl.map.insert" => match (args.first(), args.get(1), args.get(2)) {
+                (Some(StateValue::Map(m)), Some(StateValue::String(k)), Some(v)) => {
+                    let mut next = m.clone();
+                    next.insert(k.clone(), v.clone());
+                    Ok(StateValue::Map(next))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.map.insert expects (Map, String, val)", span)]),
+            },
+            "veyl.map.remove" => match (args.first(), args.get(1)) {
+                (Some(StateValue::Map(m)), Some(StateValue::String(k))) => {
+                    let mut next = m.clone();
+                    next.remove(k);
+                    Ok(StateValue::Map(next))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.map.remove expects (Map, String)", span)]),
+            },
+            "veyl.map.get" => match (args.first(), args.get(1)) {
+                (Some(StateValue::Map(m)), Some(StateValue::String(k))) => {
+                    Ok(m.get(k).cloned().map(opt_some).unwrap_or_else(opt_none))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.map.get expects (Map, String)", span)]),
+            },
+            "veyl.map.contains_key" => match (args.first(), args.get(1)) {
+                (Some(StateValue::Map(m)), Some(StateValue::String(k))) => {
+                    Ok(StateValue::Bool(m.contains_key(k)))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.map.contains_key expects (Map, String)", span)]),
+            },
+            "veyl.map.keys" => match args.first() {
+                Some(StateValue::Map(m)) => {
+                    Ok(StateValue::List(m.keys().cloned().map(StateValue::String).collect()))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.map.keys expects Map", span)]),
+            },
+            "veyl.map.values" => match args.first() {
+                Some(StateValue::Map(m)) => {
+                    Ok(StateValue::List(m.values().cloned().collect()))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.map.values expects Map", span)]),
+            },
+            "veyl.map.len" => match args.first() {
+                Some(StateValue::Map(m)) => Ok(StateValue::Int(m.len() as i64)),
+                _ => Err(vec![Diagnostic::error("veyl.map.len expects Map", span)]),
+            },
             _ => Err(vec![Diagnostic::error(
                 format!("Unknown intrinsic '{}'", name),
                 span,

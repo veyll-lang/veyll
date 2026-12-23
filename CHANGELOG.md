@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.13] — 2026-12-23
+
+Deterministic ordered `Map<String, V>` (`BTreeMap`) operations in `std::collections`.
+
+### Added
+- **Ordered Map Intrinsics (`veyl-solver`):**
+  - Implemented `veyl.map.{new,insert,remove,get,contains_key,keys,values,len}` backed by `BTreeMap` with canonical key ordering.
+- **`std::collections` (`std/collections.vyl`):**
+  - Added `map_empty`, `map_insert`, `map_remove`, `map_lookup`, `map_has_key`, `map_keys`, `map_values`, `map_len`, `map_is_empty`, and `map_get_or_int`.
+- **Tests (`std/tests/collections_map.vyltest`):**
+  - Added verification suite for ordered map insertion, overwrite, removal, sorted keys/values, and `Option` lookups.
+
+---
+
 ## [0.5.12] — 2026-12-23
 
 Deterministic `List<T>` intrinsics and persistent collection API in `std::collections`.
