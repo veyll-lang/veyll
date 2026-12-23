@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.14] — 2026-12-23
+
+`IntSet`, `IntDeque`, and bounded `RingBuffer` data structures in `std::collections`.
+
+### Added
+- **`std::collections` (`std/collections.vyl`):**
+  - Added `IntSet` (`set_new`, `set_insert`, `set_remove`, `set_contains`, `set_len`, `set_union`, `set_intersection`, `set_difference`, `set_is_subset`).
+  - Added `IntDeque` (`deque_new`, `deque_push_front`, `deque_push_back`, `deque_pop_front`, `deque_pop_back`, `deque_peek_front`, `deque_peek_back`, `deque_len`).
+  - Added `RingBuffer` (`ring_new`, `ring_push`, `ring_len`, `ring_is_full`, `ring_latest`, `ring_oldest`, `ring_to_list`).
+- **Tests (`std/tests/collections_ds.vyltest`):**
+  - Added verification suite for `IntSet`, `IntDeque`, and `RingBuffer`.
+
+---
+
 ## [0.5.13] — 2026-12-23
 
 Deterministic ordered `Map<String, V>` (`BTreeMap`) operations in `std::collections`.

@@ -112,3 +112,186 @@ pub fn map_get_or_int(m: Map<String, Int>, key: String, fallback: Int) : Int {
     Option::None => fallback,
   }
 }
+
+// ── IntSet (Canonical Sorted Integer Set) ─────────────────────────────────
+
+/// Deterministic sorted integer set backed by a deduplicated `List<Int>`.
+pub struct IntSet {
+  items: List<Int>,
+}
+
+/// Create an empty `IntSet`.
+pub fn set_new() : IntSet {
+  return IntSet { items: [] }
+}
+
+/// Insert `x` into `s`, maintaining sorted uniqueness.
+pub fn set_insert(s: IntSet, x: Int) : IntSet {
+  return IntSet { items: list_dedup_int(list_push(s.items, x)) }
+}
+
+/// Remove `x` from `s` if present.
+pub fn set_remove(s: IntSet, x: Int) : IntSet {
+  let out : List<Int> = []
+  let n = s.items.len()
+  for i in 0..n {
+    if s.items[i] != x {
+      let out = list_push(out, s.items[i])
+    }
+  }
+  return IntSet { items: out }
+}
+
+/// Return `true` if `s` contains `x`.
+pub fn set_contains(s: IntSet, x: Int) : Bool {
+  return list_contains(s.items, x)
+}
+
+/// Return the number of elements in `s`.
+pub fn set_len(s: IntSet) : Int {
+  return s.items.len()
+}
+
+/// Return the union `a ∪ b`.
+pub fn set_union(a: IntSet, b: IntSet) : IntSet {
+  return IntSet { items: list_dedup_int(list_concat(a.items, b.items)) }
+}
+
+/// Return the intersection `a ∩ b`.
+pub fn set_intersection(a: IntSet, b: IntSet) : IntSet {
+  let out : List<Int> = []
+  let n = a.items.len()
+  for i in 0..n {
+    let v = a.items[i]
+    if set_contains(b, v) {
+      let out = list_push(out, v)
+    }
+  }
+  return IntSet { items: out }
+}
+
+/// Return the set difference `a \ b`.
+pub fn set_difference(a: IntSet, b: IntSet) : IntSet {
+  let out : List<Int> = []
+  let n = a.items.len()
+  for i in 0..n {
+    let v = a.items[i]
+    if !set_contains(b, v) {
+      let out = list_push(out, v)
+    }
+  }
+  return IntSet { items: out }
+}
+
+/// Return `true` if every element of `a` is in `b`.
+pub fn set_is_subset(a: IntSet, b: IntSet) : Bool {
+  let n = a.items.len()
+  for i in 0..n {
+    if !set_contains(b, a.items[i]) {
+      return false
+    }
+  }
+  return true
+}
+
+// ── IntDeque (Double-Ended Queue) ─────────────────────────────────────────
+
+/// Persistent double-ended queue of integers.
+pub struct IntDeque {
+  items: List<Int>,
+}
+
+/// Create an empty `IntDeque`.
+pub fn deque_new() : IntDeque {
+  return IntDeque { items: [] }
+}
+
+/// Push `x` to the front of `d`.
+pub fn deque_push_front(d: IntDeque, x: Int) : IntDeque {
+  return IntDeque { items: list_concat([x], d.items) }
+}
+
+/// Push `x` to the back of `d`.
+pub fn deque_push_back(d: IntDeque, x: Int) : IntDeque {
+  return IntDeque { items: list_push(d.items, x) }
+}
+
+/// Remove the front element of `d`.
+pub fn deque_pop_front(d: IntDeque) : IntDeque {
+  let n = d.items.len()
+  if n <= 1 {
+    return deque_new()
+  } else {
+    return IntDeque { items: list_slice(d.items, 1, n) }
+  }
+}
+
+/// Remove the back element of `d`.
+pub fn deque_pop_back(d: IntDeque) : IntDeque {
+  return IntDeque { items: list_drop_last(d.items) }
+}
+
+/// Peek at the front element of `d`.
+pub fn deque_peek_front(d: IntDeque) : Option<Int> {
+  return list_first(d.items)
+}
+
+/// Peek at the back element of `d`.
+pub fn deque_peek_back(d: IntDeque) : Option<Int> {
+  return list_last(d.items)
+}
+
+/// Return the number of elements in `d`.
+pub fn deque_len(d: IntDeque) : Int {
+  return d.items.len()
+}
+
+// ── RingBuffer (Bounded Sliding Window) ───────────────────────────────────
+
+/// Bounded circular buffer retaining the most recent `capacity` integers.
+pub struct RingBuffer {
+  items: List<Int>,
+  capacity: Int,
+}
+
+/// Create a `RingBuffer` with capacity `cap` (clamped to `>= 1`).
+pub fn ring_new(cap: Int) : RingBuffer {
+  let c = if cap < 1 { 1 } else { cap }
+  return RingBuffer { items: [], capacity: c }
+}
+
+/// Push `x` into `r`, evicting the oldest element if at capacity.
+pub fn ring_push(r: RingBuffer, x: Int) : RingBuffer {
+  let next = list_push(r.items, x)
+  let n = next.len()
+  if n > r.capacity {
+    return RingBuffer { items: list_slice(next, n - r.capacity, n), capacity: r.capacity }
+  } else {
+    return RingBuffer { items: next, capacity: r.capacity }
+  }
+}
+
+/// Return the number of buffered elements in `r`.
+pub fn ring_len(r: RingBuffer) : Int {
+  return r.items.len()
+}
+
+/// Return `true` when `r` has reached its capacity.
+pub fn ring_is_full(r: RingBuffer) : Bool {
+  return r.items.len() >= r.capacity
+}
+
+/// Return the most recently pushed element in `r`.
+pub fn ring_latest(r: RingBuffer) : Option<Int> {
+  return list_last(r.items)
+}
+
+/// Return the oldest retained element in `r`.
+pub fn ring_oldest(r: RingBuffer) : Option<Int> {
+  return list_first(r.items)
+}
+
+/// Return the retained elements in chronological order (`oldest..latest`).
+pub fn ring_to_list(r: RingBuffer) : List<Int> {
+  return r.items
+}

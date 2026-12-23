@@ -1,0 +1,61 @@
+/// Verification suite for `IntSet`, `IntDeque`, and `RingBuffer` (`v0.5.14`)
+
+use std::collections
+
+test int_set_algebra {
+  let a = set_insert(set_insert(set_insert(set_new(), 3), 1), 3)
+  let b = set_insert(set_insert(set_new(), 2), 3)
+
+  assert set_len(a) == 2
+  assert set_contains(a, 1)
+  assert set_contains(a, 3)
+
+  let u = set_union(a, b)
+  assert set_len(u) == 3
+  assert set_is_subset(a, u)
+  assert set_is_subset(b, u)
+
+  let inter = set_intersection(a, b)
+  assert set_len(inter) == 1
+  assert set_contains(inter, 3)
+
+  let diff = set_difference(a, b)
+  assert set_len(diff) == 1
+  assert set_contains(diff, 1)
+
+  let removed = set_remove(u, 2)
+  assert !set_contains(removed, 2)
+  assert set_len(removed) == 2
+}
+
+test int_deque_ops {
+  let d = deque_push_front(deque_push_back(deque_push_back(deque_new(), 2), 3), 1)
+  assert deque_len(d) == 3
+  assert match deque_peek_front(d) {
+    Option::Some(v) => v == 1,
+    Option::None => false,
+  }
+  assert match deque_peek_back(d) {
+    Option::Some(v) => v == 3,
+    Option::None => false,
+  }
+  let d2 = deque_pop_front(deque_pop_back(d))
+  assert deque_len(d2) == 1
+}
+
+test ring_buffer_ops {
+  let r = ring_push(ring_push(ring_push(ring_push(ring_new(3), 10), 20), 30), 40)
+  assert ring_len(r) == 3
+  assert ring_is_full(r)
+  assert match ring_oldest(r) {
+    Option::Some(v) => v == 20,
+    Option::None => false,
+  }
+  assert match ring_latest(r) {
+    Option::Some(v) => v == 40,
+    Option::None => false,
+  }
+  let xs = ring_to_list(r)
+  assert xs[0] == 20
+  assert xs[2] == 40
+}
