@@ -1224,6 +1224,35 @@ impl<'a> Solver<'a> {
         args: &[StateValue],
         span: Span,
     ) -> Result<StateValue, Vec<Diagnostic>> {
+        let opt_some = |v: StateValue| StateValue::Enum {
+            enum_name: "Option".to_string(),
+            variant: "Some".to_string(),
+            payload: vec![v],
+        };
+        let opt_none = || StateValue::Enum {
+            enum_name: "Option".to_string(),
+            variant: "None".to_string(),
+            payload: Vec::new(),
+        };
+        let expect_f = |idx: usize| -> Result<f64, Vec<Diagnostic>> {
+            match args.get(idx) {
+                Some(StateValue::Float(f)) => Ok(*f),
+                _ => Err(vec![Diagnostic::error(
+                    format!("Intrinsic '{}' expects Float at arg {}", name, idx),
+                    span,
+                )]),
+            }
+        };
+        let expect_i = |idx: usize| -> Result<i64, Vec<Diagnostic>> {
+            match args.get(idx) {
+                Some(StateValue::Int(i)) => Ok(*i),
+                _ => Err(vec![Diagnostic::error(
+                    format!("Intrinsic '{}' expects Int at arg {}", name, idx),
+                    span,
+                )]),
+            }
+        };
+
         match name {
             "veyl.core.identity" => args.first().cloned().ok_or_else(|| {
                 vec![Diagnostic::error(
@@ -1231,13 +1260,53 @@ impl<'a> Solver<'a> {
                     span,
                 )]
             }),
-            "veyl.math.abs_int" => match args.first() {
-                Some(StateValue::Int(i)) => Ok(StateValue::Int(i.wrapping_abs())),
-                _ => Err(vec![Diagnostic::error(
-                    "veyl.math.abs_int expects Int",
-                    span,
-                )]),
-            },
+            "veyl.math.abs_int" => Ok(StateValue::Int(expect_i(0)?.wrapping_abs())),
+            "veyl.math.sqrt" => Ok(StateValue::Float(expect_f(0)?.sqrt())),
+            "veyl.math.sin" => Ok(StateValue::Float(expect_f(0)?.sin())),
+            "veyl.math.cos" => Ok(StateValue::Float(expect_f(0)?.cos())),
+            "veyl.math.tan" => Ok(StateValue::Float(expect_f(0)?.tan())),
+            "veyl.math.atan2" => Ok(StateValue::Float(expect_f(0)?.atan2(expect_f(1)?))),
+            "veyl.math.exp" => Ok(StateValue::Float(expect_f(0)?.exp())),
+            "veyl.math.ln" => Ok(StateValue::Float(expect_f(0)?.ln())),
+            "veyl.math.log10" => Ok(StateValue::Float(expect_f(0)?.log10())),
+            "veyl.math.floor" => Ok(StateValue::Float(expect_f(0)?.floor())),
+            "veyl.math.ceil" => Ok(StateValue::Float(expect_f(0)?.ceil())),
+            "veyl.math.round" => Ok(StateValue::Float(expect_f(0)?.round())),
+            "veyl.math.is_finite" => Ok(StateValue::Bool(expect_f(0)?.is_finite())),
+            "veyl.math.is_nan" => Ok(StateValue::Bool(expect_f(0)?.is_nan())),
+            "veyl.math.abs_float" => Ok(StateValue::Float(expect_f(0)?.abs())),
+            "veyl.math.pow_float" => Ok(StateValue::Float(expect_f(0)?.powf(expect_f(1)?))),
+            "veyl.math.int_to_float" => Ok(StateValue::Float(expect_i(0)? as f64)),
+            "veyl.math.float_to_int" => Ok(StateValue::Int(expect_f(0)? as i64)),
+            "veyl.math.checked_add" => {
+                let (a, b) = (expect_i(0)?, expect_i(1)?);
+                Ok(a.checked_add(b).map(|v| opt_some(StateValue::Int(v))).unwrap_or_else(opt_none))
+            }
+            "veyl.math.checked_sub" => {
+                let (a, b) = (expect_i(0)?, expect_i(1)?);
+                Ok(a.checked_sub(b).map(|v| opt_some(StateValue::Int(v))).unwrap_or_else(opt_none))
+            }
+            "veyl.math.checked_mul" => {
+                let (a, b) = (expect_i(0)?, expect_i(1)?);
+                Ok(a.checked_mul(b).map(|v| opt_some(StateValue::Int(v))).unwrap_or_else(opt_none))
+            }
+            "veyl.math.checked_div" => {
+                let (a, b) = (expect_i(0)?, expect_i(1)?);
+                if b == 0 {
+                    Ok(opt_none())
+                } else {
+                    Ok(a.checked_div(b).map(|v| opt_some(StateValue::Int(v))).unwrap_or_else(opt_none))
+                }
+            }
+            "veyl.math.saturating_add" => {
+                Ok(StateValue::Int(expect_i(0)?.saturating_add(expect_i(1)?)))
+            }
+            "veyl.math.saturating_sub" => {
+                Ok(StateValue::Int(expect_i(0)?.saturating_sub(expect_i(1)?)))
+            }
+            "veyl.math.saturating_mul" => {
+                Ok(StateValue::Int(expect_i(0)?.saturating_mul(expect_i(1)?)))
+            }
             _ => Err(vec![Diagnostic::error(
                 format!("Unknown intrinsic '{}'", name),
                 span,

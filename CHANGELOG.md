@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.7] — 2026-12-23
+
+Standard Library Phase S1: deterministic `@intrinsic` IEEE-754 float and checked/saturating integer math in `std::math`.
+
+### Added
+- **Math Intrinsics (`veyl-solver`):**
+  - Implemented deterministic `eval_intrinsic` handlers for `veyl.math.{sqrt,sin,cos,tan,atan2,exp,ln,log10,floor,ceil,round,is_finite,is_nan,abs_float,pow_float,int_to_float,float_to_int}` and checked/saturating integer operations (`checked_add`, `checked_sub`, `checked_mul`, `checked_div`, `saturating_add`, `saturating_sub`, `saturating_mul`).
+- **`std::math` (`std/math.vyl`):**
+  - Added `PI`, `TAU`, `E`, `SQRT_2`, `LN_2`, all float/checked-int `@intrinsic` declarations, and pure `.vyl` `abs_int`, `signum`, `pow_int`, `gcd`, `lcm`, `cube`, `is_even`, and `is_odd`.
+- **Tests (`std/tests/math.vyltest`):**
+  - Added verification suite covering float intrinsics, overflow/division-by-zero checks, saturating arithmetic, and integer helpers.
+
+---
+
 ## [0.5.6] — 2026-12-23
 
 Standard Library Phase S1: production `std::result` combinators and verification suite.
