@@ -10,7 +10,7 @@ use veylc::{
     verify_file, BuildTarget, DocFormat,
 };
 
-const VERSION: &str = "0.5.0";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Parser)]
 #[command(name = "veylc", version = VERSION, about = "Veyll compiler (check, solve, compile, emit-ir)")]

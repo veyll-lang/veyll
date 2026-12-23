@@ -192,6 +192,7 @@ pub struct Transition {
 pub struct FunctionDecl {
     pub is_pub: bool,
     pub doc: Vec<String>,
+    pub intrinsic: Option<String>,
     pub name: Ident,
     pub type_params: Vec<TypeParam>,
     pub params: Vec<Param>,

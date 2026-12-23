@@ -51,6 +51,27 @@ impl Parser {
         (module, errors)
     }
 
+    fn parse_optional_intrinsic(&mut self) -> Result<Option<String>, Diagnostic> {
+        if !matches!(self.current_token(), Token::At) {
+            return Ok(None);
+        }
+        self.advance();
+        let attr_name = self.consume_ident("Expected attribute name after '@'")?;
+        if attr_name.0 != "intrinsic" {
+            return Err(self.error(format!("Unknown attribute '@{}'", attr_name.0)));
+        }
+        self.consume(Token::LParen, "Expected '(' after '@intrinsic'")?;
+        let intrinsic_name = match self.current_token().clone() {
+            Token::String(s) => {
+                self.advance();
+                s
+            }
+            _ => return Err(self.error("Expected string literal in @intrinsic(\"...\")".to_string())),
+        };
+        self.consume(Token::RParen, "Expected ')' after @intrinsic argument")?;
+        Ok(Some(intrinsic_name))
+    }
+
     fn parse_item(&mut self) -> Result<Item, Diagnostic> {
         let mut doc = Vec::new();
         while let Token::DocComment(line) = self.current_token().clone() {
@@ -58,12 +79,22 @@ impl Parser {
             self.advance();
         }
 
+        let mut intrinsic = self.parse_optional_intrinsic()?;
+
         let is_pub = if matches!(self.current_token(), Token::Pub) {
             self.advance();
             true
         } else {
             false
         };
+
+        if intrinsic.is_none() {
+            intrinsic = self.parse_optional_intrinsic()?;
+        }
+
+        if intrinsic.is_some() && !matches!(self.current_token(), Token::Fn) {
+            return Err(self.error("@intrinsic(...) is only supported on fn declarations".to_string()));
+        }
 
         match self.current_token() {
             Token::Mod => self.parse_mod_decl(is_pub).map(Item::Mod),
@@ -76,7 +107,7 @@ impl Parser {
             Token::Impl => self.parse_impl_decl(doc).map(Item::Impl),
             Token::Constraint | Token::Invariant => self.parse_constraint_decl(doc).map(Item::Constraint),
             Token::Branch => self.parse_branch_decl(is_pub, doc).map(Item::Branch),
-            Token::Fn => self.parse_function_decl(is_pub, doc).map(Item::Function),
+            Token::Fn => self.parse_function_decl(is_pub, doc, intrinsic).map(Item::Function),
             Token::Test => self.parse_test_decl().map(Item::Test),
             Token::Let => self.parse_let_stmt().map(Item::Let),
             _ => Err(self.error(format!("Unexpected token: {}", self.current_token()))),
@@ -296,13 +327,17 @@ impl Parser {
                 m_doc.push(line);
                 self.advance();
             }
+            let mut m_intrinsic = self.parse_optional_intrinsic()?;
             let m_pub = if matches!(self.current_token(), Token::Pub) {
                 self.advance();
                 true
             } else {
                 false
             };
-            methods.push(self.parse_function_decl(m_pub, m_doc)?);
+            if m_intrinsic.is_none() {
+                m_intrinsic = self.parse_optional_intrinsic()?;
+            }
+            methods.push(self.parse_function_decl(m_pub, m_doc, m_intrinsic)?);
         }
         self.consume(Token::RBrace, "Expected '}'")?;
         Ok(ImplDecl {
@@ -536,7 +571,12 @@ impl Parser {
         Ok(params)
     }
 
-    fn parse_function_decl(&mut self, is_pub: bool, doc: Vec<String>) -> Result<FunctionDecl, Diagnostic> {
+    fn parse_function_decl(
+        &mut self,
+        is_pub: bool,
+        doc: Vec<String>,
+        intrinsic: Option<String>,
+    ) -> Result<FunctionDecl, Diagnostic> {
         let start_span = self.current_span();
         self.consume(Token::Fn, "Expected 'fn'")?;
         let name = self.consume_ident("Expected function name")?;
@@ -550,11 +590,20 @@ impl Parser {
             None
         };
 
-        let body = self.parse_braced_block()?;
+        let body = if intrinsic.is_some() && !matches!(self.current_token(), Token::LBrace) {
+            self.eat_semicolon();
+            Block {
+                stmts: Vec::new(),
+                span: self.previous_span(),
+            }
+        } else {
+            self.parse_braced_block()?
+        };
         let end_span = self.previous_span();
         Ok(FunctionDecl {
             is_pub,
             doc,
+            intrinsic,
             name,
             type_params,
             params,
@@ -1408,5 +1457,23 @@ impl Parser {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{fmt::format_vyl_lossless, parse_file, span::FileId};
+
+    #[test]
+    fn test_parse_intrinsic_fn() {
+        let src = r#"
+@intrinsic("veyl.core.identity")
+pub fn id<T>(x: T) : T
+"#;
+        let parsed = parse_file(FileId::new(0), src);
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        assert_eq!(parsed.module.items.len(), 1);
+        let formatted = format_vyl_lossless(src).unwrap();
+        assert!(formatted.contains("@intrinsic(\"veyl.core.identity\")"));
     }
 }

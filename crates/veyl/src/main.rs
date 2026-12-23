@@ -11,7 +11,7 @@ use veylc::{
     run_file, save_trace_file, test_file, trace_file, verify_file, BuildTarget, DocFormat,
 };
 
-const VERSION: &str = "0.5.0";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Parser)]
 #[command(name = "veyl", version = VERSION, about = "Veyll — Beyond linear execution.", long_about = None)]
@@ -369,7 +369,7 @@ fn cmd_test(path: PathBuf) -> Result<()> {
         files.push(path);
     }
 
-    println!("\n  VEYLL 0.5.0 · temporal test runner\n");
+    println!("\n  VEYLL {} · temporal test runner\n", VERSION);
 
     let mut total_pass = 0usize;
     let mut total_fail = 0usize;
@@ -431,7 +431,8 @@ fn cmd_build(
     match build_file(&file, bt, release, out.as_deref()) {
         Ok(art) => {
             println!(
-                "\n  VEYLL 0.5.0 · build ({})\n\n  {} Wrote {} ({} bytes)",
+                "\n  VEYLL {} · build ({})\n\n  {} Wrote {} ({} bytes)",
+                VERSION,
                 art.target.label(),
                 StatusMarker::Satisfied.as_str(),
                 art.out_path.display(),
@@ -458,7 +459,8 @@ fn cmd_bench(file: PathBuf, iterations: usize) -> Result<()> {
     match bench_file(&file, iterations) {
         Ok(rep) => {
             println!(
-                "\n  VEYLL 0.5.0 · benchmark ({})\n\n  {} {} iterations · avg {} µs/run · {:.0} timelines/sec\n",
+                "\n  VEYLL {} · benchmark ({})\n\n  {} {} iterations · avg {} µs/run · {:.0} timelines/sec\n",
+                VERSION,
                 rep.file_path,
                 StatusMarker::Satisfied.as_str(),
                 rep.iterations,
@@ -478,7 +480,8 @@ fn cmd_doc(file: PathBuf, format: String, out: Option<PathBuf>) -> Result<()> {
     match doc_file(&file, fmt, out.as_deref()) {
         Ok(out_path) => {
             println!(
-                "\n  VEYLL 0.5.0 · documentation\n\n  {} Wrote {}\n",
+                "\n  VEYLL {} · documentation\n\n  {} Wrote {}\n",
+                VERSION,
                 StatusMarker::Satisfied.as_str(),
                 out_path.display()
             );

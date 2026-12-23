@@ -235,7 +235,8 @@ impl VerifyResult {
         let mut stdout = StandardStream::stdout(ColorChoice::Always);
         writeln!(
             stdout,
-            "\n  VEYLL 0.5.0 · symbolic SMT verifier (backend: {}, cache: {})\n",
+            "\n  VEYLL {} · symbolic SMT verifier (backend: {}, cache: {})\n",
+            env!("CARGO_PKG_VERSION"),
             self.report.backend_used,
             if self.report.cache_hit { "hit" } else { "miss" }
         )?;
@@ -424,7 +425,8 @@ impl TraceReplayResult {
         let mut stdout = StandardStream::stdout(ColorChoice::Always);
         writeln!(
             stdout,
-            "\n  VEYLL 0.5.0 · portable .vyltrace replay ({})\n",
+            "\n  VEYLL {} · portable .vyltrace replay ({})\n",
+            env!("CARGO_PKG_VERSION"),
             self.trace.source_file
         )?;
         if let Some(n) = self.verified_ticks {
@@ -512,7 +514,7 @@ impl CheckResult {
     fn render_human(&self) -> std::io::Result<()> {
         let mut stdout = StandardStream::stdout(ColorChoice::Always);
 
-        writeln!(stdout, "\n  VEYLL 0.5.0 · temporal constraint verifier\n")?;
+        writeln!(stdout, "\n  VEYLL {} · temporal constraint verifier\n", env!("CARGO_PKG_VERSION"))?;
 
         let constraint_summary = if self.hir.constraints.is_empty() {
             "no constraints".to_string()
@@ -676,9 +678,9 @@ impl RunResult {
         let mut stdout = StandardStream::stdout(ColorChoice::Always);
 
         if let Some(tick) = self.replayed_tick {
-            writeln!(stdout, "\n  VEYLL 0.5.0 · deterministic replay (at t={:02})\n", tick)?;
+            writeln!(stdout, "\n  VEYLL {} · deterministic replay (at t={:02})\n", env!("CARGO_PKG_VERSION"), tick)?;
         } else {
-            writeln!(stdout, "\n  VEYLL 0.5.0 · deterministic execution\n")?;
+            writeln!(stdout, "\n  VEYLL {} · deterministic execution\n", env!("CARGO_PKG_VERSION"))?;
         }
 
         let total = self.timelines.len();
@@ -725,7 +727,7 @@ impl TraceResult {
         spec.set_fg(Some(Color::Magenta));
         spec.set_bold(true);
         stdout.set_color(&spec)?;
-        writeln!(stdout, "\n  VEYLL 0.5.0 · temporal trace")?;
+        writeln!(stdout, "\n  VEYLL {} · temporal trace", env!("CARGO_PKG_VERSION"))?;
         stdout.reset()?;
         writeln!(stdout)?;
 

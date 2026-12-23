@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.1] — 2026-12-23
+
+Standard Library Phase S1 foundation: `@intrinsic("...")` compiler attribute and deterministic runtime dispatch.
+
+### Added
+- **Intrinsic Attribute (`veyl-syntax`, `veyl-hir`, `veyl-solver`):**
+  - Added `@` token and `@intrinsic("...")` attribute parsing on `fn` and `impl` method declarations, allowing bodyless native declarations.
+  - Propagated `intrinsic: Option<String>` through AST (`FunctionDecl`) and HIR (`HirFunction`) with typechecker support.
+  - Added `Solver::eval_intrinsic` dispatch for `veyl.core.identity` and `veyl.math.abs_int`.
+- **Dynamic Version Wiring:**
+  - Wired `veyl` and `veylc` CLI `VERSION` constants to `env!("CARGO_PKG_VERSION")`.
+
+---
+
 ## [0.5.0] — 2026-12-23
 
 Traits & `impl` blocks, generic bounds & unification, lossless comment-preserving formatter, `veyl doc`, `.vyltest`/`.vylspec` support, and 5 new default `std/` libraries.

@@ -814,6 +814,12 @@ impl<'a> Solver<'a> {
                     _ => String::new(),
                 };
                 if let Some(m_fn) = self.methods.get(&(type_name.clone(), method.clone())).copied() {
+                    if let Some(intr) = &m_fn.intrinsic {
+                        let mut all_args = Vec::with_capacity(1 + eval_args.len());
+                        all_args.push(rec);
+                        all_args.extend(eval_args);
+                        return self.eval_intrinsic(intr, &all_args, *span);
+                    }
                     let mut m_locals = BTreeMap::new();
                     if let Some(first_p) = m_fn.params.first() {
                         m_locals.insert(first_p.name.clone(), rec);
@@ -994,6 +1000,9 @@ impl<'a> Solver<'a> {
                     },
                     _ => {
                         if let Some(func) = self.functions.get(name).copied() {
+                            if let Some(intr) = &func.intrinsic {
+                                return self.eval_intrinsic(intr, &eval_args, Span::default());
+                            }
                             let mut fn_locals = BTreeMap::new();
                             for (p, v) in func.params.iter().zip(eval_args.into_iter()) {
                                 fn_locals.insert(p.name.clone(), v);
@@ -1205,6 +1214,33 @@ impl<'a> Solver<'a> {
             _ => Err(vec![Diagnostic::error(
                 "Type mismatch in unary operation",
                 Span::default(),
+            )]),
+        }
+    }
+
+    fn eval_intrinsic(
+        &self,
+        name: &str,
+        args: &[StateValue],
+        span: Span,
+    ) -> Result<StateValue, Vec<Diagnostic>> {
+        match name {
+            "veyl.core.identity" => args.first().cloned().ok_or_else(|| {
+                vec![Diagnostic::error(
+                    "veyl.core.identity expects 1 argument",
+                    span,
+                )]
+            }),
+            "veyl.math.abs_int" => match args.first() {
+                Some(StateValue::Int(i)) => Ok(StateValue::Int(i.wrapping_abs())),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.math.abs_int expects Int",
+                    span,
+                )]),
+            },
+            _ => Err(vec![Diagnostic::error(
+                format!("Unknown intrinsic '{}'", name),
+                span,
             )]),
         }
     }
@@ -1456,6 +1492,29 @@ test method_and_generic_dispatch {
 }
 "#;
         let p = parse_file(FileId::new(0), src);
+        let h = lower_module(p.module).unwrap();
+        let outcomes = run_module_tests(&h).unwrap();
+        assert_eq!(outcomes.len(), 1);
+        assert!(outcomes[0].passed, "{:?}", outcomes[0].error);
+    }
+
+    #[test]
+    fn test_solver_v051_intrinsic_dispatch() {
+        let src = r#"
+@intrinsic("veyl.core.identity")
+pub fn id_any<T>(x: T) : T
+
+@intrinsic("veyl.math.abs_int")
+pub fn fast_abs(x: Int) : Int
+
+test intrinsic_calls {
+  assert id_any(42) == 42
+  assert id_any("veyll") == "veyll"
+  assert fast_abs(-19) == 19
+}
+"#;
+        let p = parse_file(FileId::new(0), src);
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
         let h = lower_module(p.module).unwrap();
         let outcomes = run_module_tests(&h).unwrap();
         assert_eq!(outcomes.len(), 1);

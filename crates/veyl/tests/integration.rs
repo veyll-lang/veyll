@@ -26,7 +26,7 @@ fn test_veyl_check_ledger_human_and_json() {
         .expect("run veyl check");
     assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("VEYLL 0.5.0"));
+    assert!(stdout.contains(&format!("VEYLL {}", env!("CARGO_PKG_VERSION"))));
     assert!(stdout.contains("● VERIFIED"));
     assert!(stdout.contains("✕ PRUNED"));
     assert!(stdout.contains("▲ CONVERGED"));

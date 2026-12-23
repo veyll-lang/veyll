@@ -416,6 +416,7 @@ impl Resolver {
 
         Ok(HirFunction {
             doc: ast.doc,
+            intrinsic: ast.intrinsic,
             name: ast.name.0,
             type_params: self.resolve_type_params(ast.type_params),
             params,

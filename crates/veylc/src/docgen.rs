@@ -124,6 +124,7 @@ fn push_doc(out: &mut String, doc: &[String]) {
 }
 
 fn wrap_html(title: &str, markdown: &str) -> String {
+    let ver = env!("CARGO_PKG_VERSION");
     let escaped = markdown
         .replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -143,7 +144,7 @@ fn wrap_html(title: &str, markdown: &str) -> String {
 </head>
 <body>
 <main>
-  <h1>Veyll 0.5.0 · Documentation</h1>
+  <h1>Veyll {ver} · Documentation</h1>
   <pre>{escaped}</pre>
 </main>
 </body>

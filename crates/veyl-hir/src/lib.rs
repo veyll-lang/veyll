@@ -165,6 +165,7 @@ pub struct HirTransition {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HirFunction {
     pub doc: Vec<String>,
+    pub intrinsic: Option<String>,
     pub name: String,
     pub type_params: Vec<HirTypeParam>,
     pub params: Vec<HirParam>,

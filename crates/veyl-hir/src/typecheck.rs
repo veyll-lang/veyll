@@ -217,9 +217,11 @@ impl TypeChecker {
         for param in &func.params {
             self.local_vars.insert(param.name.clone(), param.ty.clone());
         }
-        let body_ty = self.infer_block(&func.body)?;
-        if let Some(expected) = &func.return_type {
-            self.unify(expected, &body_ty, func.span, "function return")?;
+        if !(func.intrinsic.is_some() && func.body.stmts.is_empty()) {
+            let body_ty = self.infer_block(&func.body)?;
+            if let Some(expected) = &func.return_type {
+                self.unify(expected, &body_ty, func.span, "function return")?;
+            }
         }
         for param in &func.params {
             self.local_vars.remove(&param.name);
