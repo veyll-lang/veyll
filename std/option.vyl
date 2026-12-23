@@ -1,7 +1,35 @@
 #![no_prelude]
-/// Veyll std::option — Option<T> temporal helpers
+/// Veyll `std::option` — Deterministic optional-value combinators (`Option<T>`).
 
-/// Unwrap an Option<Int> or return a default fallback value.
+/// Return `true` if the `Option<Int>` holds `Option::Some`.
+pub fn is_some_opt(opt: Option<Int>) : Bool {
+  return opt.is_some()
+}
+
+/// Return `true` if the `Option<Int>` is `Option::None`.
+pub fn is_none_opt(opt: Option<Int>) : Bool {
+  return opt.is_none()
+}
+
+/// Return `true` if a generic `Option<T>` holds `Option::Some`.
+pub fn is_some_val<T>(opt: Option<T>) : Bool {
+  return opt.is_some()
+}
+
+/// Return `true` if a generic `Option<T>` is `Option::None`.
+pub fn is_none_val<T>(opt: Option<T>) : Bool {
+  return opt.is_none()
+}
+
+/// Unwrap an `Option<T>` or return `fallback` when `Option::None`.
+pub fn unwrap_or<T>(opt: Option<T>, fallback: T) : T {
+  return match opt {
+    Option::Some(v) => v,
+    Option::None => fallback,
+  }
+}
+
+/// Unwrap an `Option<Int>` or return a default fallback value.
 pub fn unwrap_or_int(opt: Option<Int>, fallback: Int) : Int {
   return match opt {
     Option::Some(v) => v,
@@ -9,7 +37,85 @@ pub fn unwrap_or_int(opt: Option<Int>, fallback: Int) : Int {
   }
 }
 
-/// Return true if the Option holds a value.
-pub fn is_some_opt(opt: Option<Int>) : Bool {
-  return opt.is_some()
+/// Unwrap an `Option<Float>` or return a default fallback value.
+pub fn unwrap_or_float(opt: Option<Float>, fallback: Float) : Float {
+  return match opt {
+    Option::Some(v) => v,
+    Option::None => fallback,
+  }
+}
+
+/// Unwrap an `Option<Bool>` or return a default fallback value.
+pub fn unwrap_or_bool(opt: Option<Bool>, fallback: Bool) : Bool {
+  return match opt {
+    Option::Some(v) => v,
+    Option::None => fallback,
+  }
+}
+
+/// Unwrap an `Option<String>` or return a default fallback value.
+pub fn unwrap_or_str(opt: Option<String>, fallback: String) : String {
+  return match opt {
+    Option::Some(v) => v,
+    Option::None => fallback,
+  }
+}
+
+/// Return `a` if it is `Option::Some`, otherwise return `b`.
+pub fn or_opt<T>(a: Option<T>, b: Option<T>) : Option<T> {
+  return match a {
+    Option::Some(v) => Option::Some(v),
+    Option::None => b,
+  }
+}
+
+/// Return `b` if `a` is `Option::Some`, otherwise return `Option::None`.
+pub fn and_opt<T, U>(a: Option<T>, b: Option<U>) : Option<U> {
+  return match a {
+    Option::Some(_) => b,
+    Option::None => Option::None,
+  }
+}
+
+/// Combine two `Option` values into `Option::Some((a, b))` if both are present.
+pub fn zip_opt<A, B>(a: Option<A>, b: Option<B>) : Option<(A, B)> {
+  return match a {
+    Option::Some(av) => match b {
+      Option::Some(bv) => Option::Some((av, bv)),
+      Option::None => Option::None,
+    },
+    Option::None => Option::None,
+  }
+}
+
+/// Convert an `Option<T>` into a `Result<T, E>`, mapping `Option::None` to `Result::Err(err)`.
+pub fn ok_or<T, E>(opt: Option<T>, err: E) : Result<T, E> {
+  return match opt {
+    Option::Some(v) => Result::Ok(v),
+    Option::None => Result::Err(err),
+  }
+}
+
+/// Flatten a nested `Option<Option<Int>>` into a single `Option<Int>`.
+pub fn flatten_int(opt: Option<Option<Int>>) : Option<Int> {
+  return match opt {
+    Option::Some(inner) => inner,
+    Option::None => Option::None,
+  }
+}
+
+/// Add `delta` to the inner integer if `Option::Some`, preserving `Option::None`.
+pub fn map_add_int(opt: Option<Int>, delta: Int) : Option<Int> {
+  return match opt {
+    Option::Some(v) => Option::Some(v + delta),
+    Option::None => Option::None,
+  }
+}
+
+/// Keep `Option::Some(v)` only if `v >= 0`, otherwise return `Option::None`.
+pub fn filter_nonneg_int(opt: Option<Int>) : Option<Int> {
+  return match opt {
+    Option::Some(v) => if v >= 0 { Option::Some(v) } else { Option::None },
+    Option::None => Option::None,
+  }
 }

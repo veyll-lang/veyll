@@ -1,0 +1,56 @@
+/// Verification suite for `std::option` (`v0.5.5`)
+
+use std::option
+
+test option_predicates_and_unwrap {
+  let some_i = Option::Some(42)
+  let none_i : Option<Int> = Option::None
+
+  assert is_some_opt(some_i)
+  assert !is_none_opt(some_i)
+  assert is_none_opt(none_i)
+  assert is_some_val(Option::Some("ok"))
+  assert is_none_val(none_i)
+
+  assert unwrap_or(some_i, 0) == 42
+  assert unwrap_or(none_i, 99) == 99
+  assert unwrap_or_int(some_i, 0) == 42
+  assert unwrap_or_float(Option::Some(2.5), 0.0) == 2.5
+  assert unwrap_or_bool(Option::None, true)
+  assert unwrap_or_str(Option::Some("veyll"), "fallback") == "veyll"
+}
+
+test option_combinators {
+  let a = Option::Some(10)
+  let b = Option::Some(20)
+  let n : Option<Int> = Option::None
+
+  assert unwrap_or_int(or_opt(a, b), 0) == 10
+  assert unwrap_or_int(or_opt(n, b), 0) == 20
+  assert is_none_opt(or_opt(n, n))
+
+  assert unwrap_or_int(and_opt(a, b), 0) == 20
+  assert is_none_opt(and_opt(n, b))
+
+  let zipped = zip_opt(Option::Some(1), Option::Some("x"))
+  assert zipped.is_some()
+  assert zip_opt(n, Option::Some("x")).is_none()
+
+  let res_ok = ok_or(a, "missing")
+  let res_err = ok_or(n, "missing")
+  assert res_ok.is_ok()
+  assert res_err.is_err()
+}
+
+test option_nested_and_transforms {
+  let nested_some = Option::Some(Option::Some(7))
+  let nested_none : Option<Option<Int>> = Option::Some(Option::None)
+  assert unwrap_or_int(flatten_int(nested_some), 0) == 7
+  assert is_none_opt(flatten_int(nested_none))
+
+  assert unwrap_or_int(map_add_int(Option::Some(5), 3), 0) == 8
+  assert is_none_opt(map_add_int(Option::None, 3))
+
+  assert unwrap_or_int(filter_nonneg_int(Option::Some(5)), -1) == 5
+  assert is_none_opt(filter_nonneg_int(Option::Some(-2)))
+}

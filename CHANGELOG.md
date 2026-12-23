@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.5] — 2026-12-23
+
+Standard Library Phase S1: production `std::option` combinators and verification suite.
+
+### Added
+- **`std::option` (`std/option.vyl`):**
+  - Added `is_none_opt`, `is_some_val<T>`, `is_none_val<T>`, `unwrap_or<T>`, `unwrap_or_float`, `unwrap_or_bool`, `unwrap_or_str`, `or_opt<T>`, `and_opt<T, U>`, `zip_opt<A, B>`, `ok_or<T, E>`, `flatten_int`, `map_add_int`, and `filter_nonneg_int`.
+- **Generic Type Inference (`veyl-hir`):**
+  - Added recursive generic type-parameter binding/substitution in function calls (`Option<T>`, `Result<T, E>`, tuples) and accurate 2-parameter `Result<_, _>` variant inference.
+- **Tests (`std/tests/option.vyltest`):**
+  - Added verification suite covering all `std::option` combinators.
+
+---
+
 ## [0.5.4] — 2026-12-23
 
 Standard Library Phase S1: production `std::core` module and verification suite.

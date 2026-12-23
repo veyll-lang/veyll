@@ -447,17 +447,13 @@ impl TypeChecker {
                         type_params.iter().map(|tp| tp.name.clone()).collect();
                     for (arg, expected) in args.iter().zip(param_types.iter()) {
                         let arg_ty = self.infer_expr(arg)?;
-                        if let HirType::Custom(cname) = expected {
-                            if tp_names.contains(cname) {
-                                if let Some(prev) = subst.get(cname) {
-                                    self.unify(prev, &arg_ty, arg.span(), "generic argument")?;
-                                } else {
-                                    subst.insert(cname.clone(), arg_ty);
-                                }
-                                continue;
-                            }
-                        }
-                        self.unify(expected, &arg_ty, arg.span(), "function argument")?;
+                        self.bind_type_params(
+                            expected,
+                            &arg_ty,
+                            &tp_names,
+                            &mut subst,
+                            arg.span(),
+                        )?;
                     }
                     for tp in &type_params {
                         if let Some(concrete) = subst.get(&tp.name) {
@@ -481,10 +477,7 @@ impl TypeChecker {
                         }
                     }
                     let resolved_ret = match ret_ty {
-                        Some(HirType::Custom(ref rname)) if subst.contains_key(rname) => {
-                            subst[rname].clone()
-                        }
-                        Some(t) => t,
+                        Some(t) => Self::substitute_type_params(&t, &tp_names, &subst),
                         None => HirType::Any,
                     };
                     Ok(resolved_ret)
@@ -625,6 +618,7 @@ impl TypeChecker {
                 args,
                 span,
             } => {
+                let mut inferred_args = Vec::with_capacity(args.len());
                 if let Some(variants) = self.enum_variants.get(enum_name).cloned() {
                     if let Some(expected_args) = variants.get(variant) {
                         if expected_args.len() != args.len() {
@@ -642,6 +636,7 @@ impl TypeChecker {
                             for (a, exp) in args.iter().zip(expected_args.iter()) {
                                 let act = self.infer_expr(a)?;
                                 self.unify(exp, &act, a.span(), "variant argument")?;
+                                inferred_args.push(act);
                             }
                         }
                     } else {
@@ -651,8 +646,19 @@ impl TypeChecker {
                         );
                     }
                 }
-                if enum_name == "Option" || enum_name == "Result" {
-                    Ok(HirType::Generic(enum_name.clone(), vec![HirType::Any]))
+                if enum_name == "Option" {
+                    Ok(HirType::Generic(
+                        "Option".to_string(),
+                        vec![inferred_args.into_iter().next().unwrap_or(HirType::Any)],
+                    ))
+                } else if enum_name == "Result" {
+                    let payload = inferred_args.into_iter().next().unwrap_or(HirType::Any);
+                    let args_vec = if variant == "Err" {
+                        vec![HirType::Any, payload]
+                    } else {
+                        vec![payload, HirType::Any]
+                    };
+                    Ok(HirType::Generic("Result".to_string(), args_vec))
                 } else {
                     Ok(HirType::Custom(enum_name.clone()))
                 }
@@ -752,6 +758,71 @@ impl TypeChecker {
             HirTemporalIndex::Literal(_) => {}
         }
         Ok(())
+    }
+
+    fn bind_type_params(
+        &mut self,
+        expected: &HirType,
+        actual: &HirType,
+        tp_names: &BTreeSet<String>,
+        subst: &mut BTreeMap<String, HirType>,
+        span: Span,
+    ) -> Result<(), Vec<Diagnostic>> {
+        match (expected, actual) {
+            (HirType::Custom(cname), _) if tp_names.contains(cname) => {
+                if *actual != HirType::Any {
+                    if let Some(prev) = subst.get(cname).cloned() {
+                        self.unify(&prev, actual, span, "generic argument")?;
+                    } else {
+                        subst.insert(cname.clone(), actual.clone());
+                    }
+                }
+                Ok(())
+            }
+            (HirType::Generic(en, ea), HirType::Generic(an, aa))
+                if en == an && ea.len() == aa.len() =>
+            {
+                for (e, a) in ea.iter().zip(aa.iter()) {
+                    self.bind_type_params(e, a, tp_names, subst, span)?;
+                }
+                Ok(())
+            }
+            (HirType::Tuple(ea), HirType::Tuple(aa)) if ea.len() == aa.len() => {
+                for (e, a) in ea.iter().zip(aa.iter()) {
+                    self.bind_type_params(e, a, tp_names, subst, span)?;
+                }
+                Ok(())
+            }
+            _ => self.unify(expected, actual, span, "function argument"),
+        }
+    }
+
+    fn substitute_type_params(
+        ty: &HirType,
+        tp_names: &BTreeSet<String>,
+        subst: &BTreeMap<String, HirType>,
+    ) -> HirType {
+        match ty {
+            HirType::Custom(name) if tp_names.contains(name) => {
+                subst.get(name).cloned().unwrap_or(HirType::Any)
+            }
+            HirType::Generic(name, args) => HirType::Generic(
+                name.clone(),
+                args.iter()
+                    .map(|a| Self::substitute_type_params(a, tp_names, subst))
+                    .collect(),
+            ),
+            HirType::Tuple(elems) => HirType::Tuple(
+                elems
+                    .iter()
+                    .map(|e| Self::substitute_type_params(e, tp_names, subst))
+                    .collect(),
+            ),
+            HirType::Temporal(inner) => HirType::Temporal(Box::new(
+                Self::substitute_type_params(inner, tp_names, subst),
+            )),
+            other => other.clone(),
+        }
     }
 
     fn literal_type(&self, lit: &HirLiteral) -> HirType {
