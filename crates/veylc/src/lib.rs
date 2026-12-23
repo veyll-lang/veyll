@@ -946,6 +946,9 @@ fn format_hir_expr(expr: &HirExpr) -> String {
             };
             format!("{} {}: {}", q_s, var, format_hir_expr(body))
         }
+        HirExpr::Closure { params, body, .. } => {
+            format!("|{}| {}", params.join(", "), format_hir_expr(body))
+        }
         HirExpr::List(elems) => {
             let s: Vec<String> = elems.iter().map(format_hir_expr).collect();
             format!("[{}]", s.join(", "))

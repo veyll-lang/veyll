@@ -499,6 +499,11 @@ impl TypeChecker {
                         }
                     }
                     Ok(HirType::Int)
+                } else if self.local_vars.contains_key(name) {
+                    for arg in args {
+                        let _ = self.infer_expr(arg)?;
+                    }
+                    Ok(HirType::Any)
                 } else {
                     self.add_error(format!("Unknown function or branch '{}'", name), expr.span());
                     Ok(HirType::Int)
@@ -510,6 +515,15 @@ impl TypeChecker {
                 self.local_vars.remove(var);
                 self.unify(&HirType::Bool, &body_ty, body.span(), "quantified expression")?;
                 Ok(HirType::Bool)
+            }
+            HirExpr::Closure { params, body, .. } => {
+                let saved = self.local_vars.clone();
+                for p in params {
+                    self.local_vars.insert(p.clone(), HirType::Any);
+                }
+                let _ = self.infer_expr(body)?;
+                self.local_vars = saved;
+                Ok(HirType::Any)
             }
             HirExpr::List(elems) => {
                 if elems.is_empty() {
@@ -950,7 +964,8 @@ impl ExprSpan for HirExpr {
             | HirExpr::MethodCall { span, .. }
             | HirExpr::Index { span, .. }
             | HirExpr::VariantConstruct { span, .. }
-            | HirExpr::Match { span, .. } => *span,
+            | HirExpr::Match { span, .. }
+            | HirExpr::Closure { span, .. } => *span,
             HirExpr::Binary(_, l, r) => l.span().merge(r.span()),
             HirExpr::Unary(_, e) => e.span(),
             HirExpr::Call(_, args) => args

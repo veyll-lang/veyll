@@ -283,6 +283,11 @@ pub enum HirExpr {
         arms: Vec<HirMatchArm>,
         span: Span,
     },
+    Closure {
+        params: Vec<String>,
+        body: Box<HirExpr>,
+        span: Span,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

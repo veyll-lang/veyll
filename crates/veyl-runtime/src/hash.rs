@@ -111,6 +111,11 @@ fn hash_value(hasher: &mut blake3::Hasher, value: &StateValue) {
                 hash_value(hasher, p);
             }
         }
+        StateValue::Closure { id, arity } => {
+            hasher.update(&[10u8]);
+            hasher.update(&id.to_le_bytes());
+            hasher.update(&(*arity as u64).to_le_bytes());
+        }
     }
 }
 

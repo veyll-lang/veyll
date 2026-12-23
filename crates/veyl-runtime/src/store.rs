@@ -71,6 +71,10 @@ pub enum StateValue {
         variant: String,
         payload: Vec<StateValue>,
     },
+    Closure {
+        id: u64,
+        arity: usize,
+    },
 }
 
 impl StateValue {
@@ -83,7 +87,9 @@ impl StateValue {
             StateValue::Unit => false,
             StateValue::List(v) | StateValue::Tuple(v) => !v.is_empty(),
             StateValue::Map(m) => !m.is_empty(),
-            StateValue::Struct { .. } | StateValue::Enum { .. } => true,
+            StateValue::Struct { .. } | StateValue::Enum { .. } | StateValue::Closure { .. } => {
+                true
+            }
         }
     }
 
@@ -127,6 +133,9 @@ impl StateValue {
                     let s: Vec<String> = payload.iter().map(|p| p.display_string()).collect();
                     format!("{}::{}({})", enum_name, variant, s.join(", "))
                 }
+            }
+            StateValue::Closure { id, arity } => {
+                format!("<closure#{}/{}>", id, arity)
             }
         }
     }

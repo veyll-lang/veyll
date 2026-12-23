@@ -1024,6 +1024,39 @@ impl Parser {
                 })
             }
             Token::Match => self.parse_match_expr(),
+            Token::Or => {
+                let start_span = self.current_span();
+                self.advance();
+                let body = self.parse_expr()?;
+                let span = start_span.merge(self.previous_span());
+                Ok(Expr::Closure {
+                    params: Vec::new(),
+                    body: Box::new(body),
+                    span,
+                })
+            }
+            Token::Pipe => {
+                let start_span = self.current_span();
+                self.advance();
+                let mut params = Vec::new();
+                if !matches!(self.current_token(), Token::Pipe) {
+                    loop {
+                        params.push(self.consume_ident("Expected closure parameter name")?);
+                        if !matches!(self.current_token(), Token::Comma) {
+                            break;
+                        }
+                        self.advance();
+                    }
+                }
+                self.consume(Token::Pipe, "Expected '|' after closure parameters")?;
+                let body = self.parse_expr()?;
+                let span = start_span.merge(self.previous_span());
+                Ok(Expr::Closure {
+                    params,
+                    body: Box::new(body),
+                    span,
+                })
+            }
             Token::Ident(name) => {
                 let start_span = self.current_span();
                 let ident = Ident::new(name.clone());
@@ -1547,5 +1580,12 @@ use std::math::{clamp, Pi as PI, square,}
         assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
         assert!(parsed.module.no_prelude);
         assert_eq!(parsed.module.items.len(), 1);
+    }
+
+    #[test]
+    fn test_parse_closure_expr() {
+        let src = "fn main() { let f = |x, y| x + y\n let g = || 42 }\n";
+        let parsed = parse_file(FileId::new(0), src);
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
     }
 }

@@ -309,6 +309,11 @@ pub enum Expr {
         arms: Vec<MatchArm>,
         span: Span,
     },
+    Closure {
+        params: Vec<Ident>,
+        body: Box<Expr>,
+        span: Span,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

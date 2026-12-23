@@ -114,6 +114,8 @@ struct Solver<'a> {
     branches: BTreeMap<String, &'a HirBranch>,
     functions: BTreeMap<String, &'a HirFunction>,
     methods: BTreeMap<(String, String), &'a HirFunction>,
+    closures: std::cell::RefCell<BTreeMap<u64, (Vec<String>, HirExpr, BTreeMap<String, StateValue>)>>,
+    next_closure_id: std::cell::Cell<u64>,
     next_timeline_id: u64,
     pruned: Vec<PrunedBranch>,
     converged: Vec<ConvergedBranch>,
@@ -141,6 +143,8 @@ impl<'a> Solver<'a> {
             branches,
             functions,
             methods,
+            closures: std::cell::RefCell::new(BTreeMap::new()),
+            next_closure_id: std::cell::Cell::new(1),
             next_timeline_id: 1,
             pruned: Vec::new(),
             converged: Vec::new(),
@@ -999,6 +1003,16 @@ impl<'a> Solver<'a> {
                         )]),
                     },
                     _ => {
+                        if let Some(StateValue::Closure { id, .. }) = locals.get(name).cloned() {
+                            let closure_rec = self.closures.borrow().get(&id).cloned();
+                            if let Some((c_params, c_body, c_env)) = closure_rec {
+                                let mut c_locals = c_env;
+                                for (p, v) in c_params.iter().zip(eval_args.into_iter()) {
+                                    c_locals.insert(p.clone(), v);
+                                }
+                                return self.eval_expr(&c_body, current_tick, store, &c_locals);
+                            }
+                        }
                         if let Some(func) = self.functions.get(name).copied() {
                             if let Some(intr) = &func.intrinsic {
                                 return self.eval_intrinsic(intr, &eval_args, Span::default());
@@ -1039,6 +1053,15 @@ impl<'a> Solver<'a> {
                         Ok(StateValue::Bool(false))
                     }
                 }
+            }
+            HirExpr::Closure { params, body, .. } => {
+                let id = self.next_closure_id.get();
+                self.next_closure_id.set(id + 1);
+                let arity = params.len();
+                self.closures
+                    .borrow_mut()
+                    .insert(id, (params.clone(), (**body).clone(), locals.clone()));
+                Ok(StateValue::Closure { id, arity })
             }
         }
     }
@@ -1658,6 +1681,30 @@ test intrinsic_calls {
   assert id_any(42) == 42
   assert id_any("veyll") == "veyll"
   assert fast_abs(-19) == 19
+}
+"#;
+        let p = parse_file(FileId::new(0), src);
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        let h = lower_module(p.module).unwrap();
+        let outcomes = run_module_tests(&h).unwrap();
+        assert_eq!(outcomes.len(), 1);
+        assert!(outcomes[0].passed, "{:?}", outcomes[0].error);
+    }
+
+    #[test]
+    fn test_solver_v0511_closures_and_higher_order() {
+        let src = r#"
+fn apply(f: Fn, x: Int) : Int {
+  return f(x)
+}
+
+test closures {
+  let offset = 10
+  let add_off = |x| x + offset
+  let zero_arg = || 42
+  assert add_off(5) == 15
+  assert apply(add_off, 7) == 17
+  assert zero_arg() == 42
 }
 "#;
         let p = parse_file(FileId::new(0), src);

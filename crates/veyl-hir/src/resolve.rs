@@ -531,6 +531,7 @@ impl Resolver {
                 if !self.state_names.contains_key(&base_name)
                     && (self.branch_names.contains_key(&base_name)
                         || self.function_names.contains_key(&base_name)
+                        || self.local_vars.contains_key(&base_name)
                         || is_builtin_fn(&base_name))
                 {
                     let arg_expr = self.temporal_index_to_hir_expr(&ta.index)?;
@@ -602,6 +603,21 @@ impl Resolver {
                     var.0,
                     Box::new(resolved_body),
                 ))
+            }
+            Expr::Closure { params, body, span } => {
+                let saved = self.local_vars.clone();
+                let mut param_names = Vec::with_capacity(params.len());
+                for p in params {
+                    self.local_vars.insert(p.0.clone(), span);
+                    param_names.push(p.0);
+                }
+                let resolved_body = self.resolve_expr(*body)?;
+                self.local_vars = saved;
+                Ok(HirExpr::Closure {
+                    params: param_names,
+                    body: Box::new(resolved_body),
+                    span,
+                })
             }
             Expr::Paren(e) => self.resolve_expr(*e),
             Expr::List(elems) => {
@@ -799,7 +815,13 @@ impl Resolver {
                 }
                 Ok(HirType::Tuple(hir_elems))
             }
-            Type::Custom(name) => Ok(HirType::Custom(name.0)),
+            Type::Custom(name) => {
+                if name.0 == "Fn" || name.0 == "Any" {
+                    Ok(HirType::Any)
+                } else {
+                    Ok(HirType::Custom(name.0))
+                }
+            }
         }
     }
 

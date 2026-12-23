@@ -65,6 +65,7 @@ pub enum Token {
     And,
     Or,
     Not,
+    Pipe,       // |
     Arrow,      // ~>
     FatArrow,   // =>
     Assign,     // =
@@ -152,6 +153,7 @@ impl fmt::Display for Token {
             Token::And => write!(f, "&&"),
             Token::Or => write!(f, "||"),
             Token::Not => write!(f, "!"),
+            Token::Pipe => write!(f, "|"),
             Token::Arrow => write!(f, "~>"),
             Token::FatArrow => write!(f, "=>"),
             Token::Assign => write!(f, "="),
@@ -281,6 +283,7 @@ impl Lexer {
             '<' => { self.advance(); Ok(Token::Lt) }
             '>' => { self.advance(); Ok(Token::Gt) }
             '!' => { self.advance(); Ok(Token::Not) }
+            '|' => { self.advance(); Ok(Token::Pipe) }
             '=' => { self.advance(); Ok(Token::Assign) }
             ':' => { self.advance(); Ok(Token::Colon) }
             ',' => { self.advance(); Ok(Token::Comma) }

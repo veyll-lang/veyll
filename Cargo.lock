@@ -657,7 +657,7 @@ checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
 
 [[package]]
 name = "veyl"
-version = "0.5.10"
+version = "0.5.11"
 dependencies = [
  "anyhow",
  "clap",
@@ -675,7 +675,7 @@ dependencies = [
 
 [[package]]
 name = "veyl-codegen"
-version = "0.5.10"
+version = "0.5.11"
 dependencies = [
  "blake3",
  "hex",
@@ -691,7 +691,7 @@ dependencies = [
 
 [[package]]
 name = "veyl-diag"
-version = "0.5.10"
+version = "0.5.11"
 dependencies = [
  "codespan-reporting",
  "serde",
@@ -702,7 +702,7 @@ dependencies = [
 
 [[package]]
 name = "veyl-hir"
-version = "0.5.10"
+version = "0.5.11"
 dependencies = [
  "indexmap",
  "serde",
@@ -713,7 +713,7 @@ dependencies = [
 
 [[package]]
 name = "veyl-mir"
-version = "0.5.10"
+version = "0.5.11"
 dependencies = [
  "serde",
  "serde_json",
@@ -725,7 +725,7 @@ dependencies = [
 
 [[package]]
 name = "veyl-runtime"
-version = "0.5.10"
+version = "0.5.11"
 dependencies = [
  "blake3",
  "hex",
@@ -737,7 +737,7 @@ dependencies = [
 
 [[package]]
 name = "veyl-solver"
-version = "0.5.10"
+version = "0.5.11"
 dependencies = [
  "blake3",
  "hex",
@@ -752,7 +752,7 @@ dependencies = [
 
 [[package]]
 name = "veyl-syntax"
-version = "0.5.10"
+version = "0.5.11"
 dependencies = [
  "chumsky",
  "codespan",
@@ -766,7 +766,7 @@ dependencies = [
 
 [[package]]
 name = "veylc"
-version = "0.5.10"
+version = "0.5.11"
 dependencies = [
  "anyhow",
  "clap",

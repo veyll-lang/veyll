@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.11] — 2026-12-23
+
+Deterministic closures (`|x| expr`) and higher-order function calls (`Fn`).
+
+### Added
+- **Closures (`veyl-syntax`, `veyl-hir`, `veyl-runtime`, `veyl-solver`):**
+  - Added `|` token, `Expr::Closure`, and parser support for `|p1, p2| expr` and `|| expr` closures.
+  - Added `HirExpr::Closure`, `Fn` / `Any` type resolution, and typechecker support for invoking closure-typed locals/parameters.
+  - Added `StateValue::Closure { id, arity }` with deterministic hashing and lexical environment capture in `Solver`.
+
+---
+
 ## [0.5.10] — 2026-12-23
 
 Standard Library Phase S1 completion: quality gates, `examples/decimal_ledger.vyl`, `veyl doc` verification, and deterministic replay checks.
