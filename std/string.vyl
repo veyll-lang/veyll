@@ -1,3 +1,4 @@
+#![no_prelude]
 /// Veyll std::string — Deterministic string utilities
 
 /// Return true when the string has zero bytes.

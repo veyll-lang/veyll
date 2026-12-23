@@ -29,6 +29,25 @@ impl Parser {
     pub fn parse(&mut self) -> (Module, Vec<Diagnostic>) {
         let mut items = Vec::new();
         let mut errors = Vec::new();
+        let mut no_prelude = false;
+
+        if matches!(self.current_token(), Token::Hash) {
+            self.advance();
+            if let Err(e) = (|| -> Result<(), Diagnostic> {
+                self.consume(Token::Not, "Expected '!' after '#' in inner attribute")?;
+                self.consume(Token::LBracket, "Expected '[' after '#!'")?;
+                let attr = self.consume_ident("Expected inner attribute name")?;
+                if attr.0 != "no_prelude" {
+                    return Err(self.error(format!("Unknown inner attribute '#![{}]'", attr.0)));
+                }
+                self.consume(Token::RBracket, "Expected ']' after inner attribute")?;
+                no_prelude = true;
+                Ok(())
+            })() {
+                errors.push(e);
+                self.synchronize();
+            }
+        }
 
         while !self.is_at_end() {
             match self.parse_item() {
@@ -44,6 +63,7 @@ impl Parser {
         let loc = self.source_file.location(start);
         let module = Module {
             file_id: self.file_id,
+            no_prelude,
             items,
             span: Span::new(start, start, loc, loc),
         };
@@ -1514,9 +1534,18 @@ use std::math::{clamp, Pi as PI, square,}
                 assert_eq!(u.items[0].0 .0, "clamp");
                 assert_eq!(u.items[1].0 .0, "Pi");
                 assert_eq!(u.items[1].1.as_ref().unwrap().0, "PI");
-                assert_eq!(u.items[2].0 .0, "square");
+        assert_eq!(u.items[2].0 .0, "square");
             }
             other => panic!("Expected Use item, got {:?}", other),
         }
+    }
+
+    #[test]
+    fn test_parse_no_prelude_directive() {
+        let src = "#![no_prelude]\npub fn f(x: Int) : Int { return x }\n";
+        let parsed = parse_file(FileId::new(0), src);
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        assert!(parsed.module.no_prelude);
+        assert_eq!(parsed.module.items.len(), 1);
     }
 }

@@ -15,6 +15,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.3] — 2026-12-23
+
+Standard Library Phase S1: auto-imported `std::prelude` and `#![no_prelude]` directive.
+
+### Added
+- **`#![no_prelude]` Directive (`veyl-syntax`):**
+  - Added `#` token (`Token::Hash`), `Module::no_prelude` flag, and inner attribute parsing for `#![no_prelude]`.
+- **Auto-Imported `std::prelude` (`veyl-hir`, `std/prelude.vyl`):**
+  - Added `std/prelude.vyl` re-exporting `std::core` and wired `module_loader` to automatically load `std/prelude.vyl` for entry modules unless `#![no_prelude]` is specified.
+  - Marked all `std/*.vyl` modules with `#![no_prelude]` to prevent circular prelude loading.
+
+---
+
 ## [0.5.2] — 2026-12-23
 
 Standard Library Phase S1: selective and grouped `use` imports (`use std::math::{clamp, Pi}`).

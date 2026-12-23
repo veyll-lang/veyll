@@ -1,3 +1,4 @@
+#![no_prelude]
 /// Veyll std::result — Result<T, E> temporal helpers
 
 /// Unwrap a Result<Int, String> or return a default fallback value.

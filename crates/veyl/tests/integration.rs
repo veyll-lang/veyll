@@ -97,6 +97,7 @@ fn test_veyl_trace_and_examples_and_std() {
         "examples/escrow.vyl",
         "examples/vault.vyl",
         "examples/traits_generics.vyl",
+        "std/prelude.vyl",
         "std/core.vyl",
         "std/hash.vyl",
         "std/time.vyl",

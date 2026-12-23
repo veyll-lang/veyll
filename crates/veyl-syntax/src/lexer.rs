@@ -39,6 +39,7 @@ pub enum Token {
     Trait,
     Impl,
     At,
+    Hash,
 
     // Doc comment
     DocComment(String),
@@ -131,6 +132,7 @@ impl fmt::Display for Token {
             Token::Trait => write!(f, "trait"),
             Token::Impl => write!(f, "impl"),
             Token::At => write!(f, "@"),
+            Token::Hash => write!(f, "#"),
             Token::DocComment(s) => write!(f, "///{}", s),
             Token::IntType => write!(f, "Int"),
             Token::FloatType => write!(f, "Float"),
@@ -291,6 +293,7 @@ impl Lexer {
             ']' => { self.advance(); Ok(Token::RBracket) }
             '.' => { self.advance(); Ok(Token::Dot) }
             '@' => { self.advance(); Ok(Token::At) }
+            '#' => { self.advance(); Ok(Token::Hash) }
             '"' => self.scan_string(),
             c if c.is_ascii_digit() => self.scan_number(),
             c if c.is_ascii_alphabetic() || c == '_' => self.scan_ident(),

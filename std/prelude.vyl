@@ -1,0 +1,7 @@
+#![no_prelude]
+/// Veyll `std::prelude` — Auto-imported core traits, types, and foundational helpers.
+///
+/// Every `.vyl` module automatically brings `std::prelude` into scope unless
+/// `#![no_prelude]` is declared at the top of the file.
+
+use std::core

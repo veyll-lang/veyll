@@ -1,3 +1,4 @@
+#![no_prelude]
 /// Veyll std::fmt — Deterministic formatting helpers
 
 /// Format a key-value pair as `key=value`.

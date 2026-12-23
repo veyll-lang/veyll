@@ -1,3 +1,4 @@
+#![no_prelude]
 // Veyll std::collections — Bounded temporal counter
 
 pub state Count(t) : Int = 0

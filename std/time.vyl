@@ -1,3 +1,4 @@
+#![no_prelude]
 // Veyll std::time — Discrete logical time primitives
 
 pub state Tick(t) : Int = 0

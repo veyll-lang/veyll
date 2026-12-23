@@ -1,3 +1,4 @@
+#![no_prelude]
 // Veyll std::hash — Deterministic hashing & float canonicalization metadata
 
 pub const HASH_ALGO : String = "BLAKE3"

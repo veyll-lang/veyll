@@ -1,3 +1,4 @@
+#![no_prelude]
 // Veyll std::core — Foundational constants and predicates
 
 pub const VEYLL_MAJOR : Int = 0

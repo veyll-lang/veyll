@@ -33,6 +33,7 @@ pub fn load_project_module(entry_path: &Path) -> Result<(HirModule, SourceMap), 
 
     let merged = Module {
         file_id: FileId::new(0),
+        no_prelude: false,
         items: collected_items,
         span: Span::default(),
     };
@@ -88,6 +89,23 @@ fn load_recursive(
             .collect());
     }
 
+    if is_entry && !parsed.module.no_prelude {
+        if let Some(prelude_path) = resolve_prelude_path(entry_path) {
+            let canon_prelude =
+                std::fs::canonicalize(&prelude_path).unwrap_or_else(|_| prelude_path.clone());
+            if canon_prelude != canonical {
+                load_recursive(
+                    &canon_prelude,
+                    entry_path,
+                    false,
+                    source_map,
+                    visited,
+                    out_items,
+                )?;
+            }
+        }
+    }
+
     let parent_dir = canonical.parent().unwrap_or_else(|| Path::new("."));
     let mut local_items = Vec::new();
 
@@ -126,6 +144,24 @@ fn load_recursive(
 
     out_items.extend(local_items);
     Ok(())
+}
+
+fn resolve_prelude_path(entry_path: &Path) -> Option<PathBuf> {
+    if let Ok(std_env) = std::env::var("VEYLL_STD_PATH") {
+        let candidate = PathBuf::from(std_env).join("prelude.vyl");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    let mut cursor = entry_path.parent();
+    while let Some(c) = cursor {
+        let candidate = c.join("std").join("prelude.vyl");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        cursor = c.parent();
+    }
+    None
 }
 
 fn resolve_local_mod(dir: &Path, name: &str) -> Option<PathBuf> {
@@ -206,6 +242,39 @@ mod tests {
 
         let (hir, _) = load_project_module(&entry).expect("grouped use should load std::math");
         assert!(hir.functions.iter().any(|f| f.name == "clamp"));
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_auto_prelude_and_no_prelude_directive() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("veyll_prelude_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        std::fs::create_dir_all(&temp_dir).unwrap();
+
+        let std_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("std");
+        std::env::set_var("VEYLL_STD_PATH", &std_dir);
+
+        let with_prelude = temp_dir.join("with_prelude.vyl");
+        std::fs::write(&with_prelude, "test p {\n  assert id_int(7) == 7\n}\n").unwrap();
+        let (hir_with, _) = load_project_module(&with_prelude).expect("auto-prelude should load");
+        assert!(hir_with.functions.iter().any(|f| f.name == "id_int"));
+
+        let without_prelude = temp_dir.join("without_prelude.vyl");
+        std::fs::write(
+            &without_prelude,
+            "#![no_prelude]\ntest np {\n  assert 1 == 1\n}\n",
+        )
+        .unwrap();
+        let (hir_without, _) =
+            load_project_module(&without_prelude).expect("no_prelude should load");
+        assert!(!hir_without.functions.iter().any(|f| f.name == "id_int"));
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

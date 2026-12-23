@@ -8,6 +8,7 @@ use std::fmt;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Module {
     pub file_id: FileId,
+    pub no_prelude: bool,
     pub items: Vec<Item>,
     pub span: Span,
 }

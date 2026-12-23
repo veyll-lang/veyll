@@ -1,3 +1,4 @@
+#![no_prelude]
 /// Veyll std::option — Option<T> temporal helpers
 
 /// Unwrap an Option<Int> or return a default fallback value.
