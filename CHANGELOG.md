@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.9] — 2026-12-23
+
+Standard Library Phase S1: deterministic `i128`-backed fixed-point `std::decimal` module.
+
+### Added
+- **Decimal Intrinsics (`veyl-solver`):**
+  - Implemented `veyl.decimal.rescale` and `veyl.decimal.checked_mul_div` with exact `i128` intermediates and 4 deterministic rounding modes (`HalfEven`, `Floor`, `Ceil`, `Trunc`).
+- **`std::decimal` (`std/decimal.vyl`):**
+  - Added `RoundingMode`, `Decimal { mantissa: Int, scale: Int }`, constructors, predicates, rescaling, checked/infallible arithmetic, cross-scale comparisons, and conservation invariant helpers (`sum_conserved`, `transfer_valid`).
+- **Tests (`std/tests/decimal.vyltest`):**
+  - Added verification suite covering `0.1 + 0.2 == 0.3` exactness, banker's rounding, division by zero, and ledger conservation.
+
+---
+
 ## [0.5.8] — 2026-12-23
 
 Standard Library Phase S1: verified closed `Interval` arithmetic in `std::math`.

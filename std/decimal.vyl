@@ -1,0 +1,234 @@
+#![no_prelude]
+/// Veyll `std::decimal` — Deterministic fixed-point decimal arithmetic (`i128`-backed).
+///
+/// Designed for financial ledgers, escrow accounting, and invariant-checked
+/// computations where binary floating-point rounding drift is unacceptable.
+
+/// Deterministic rounding strategy for decimal rescaling and division.
+pub enum RoundingMode {
+  HalfEven,
+  Floor,
+  Ceil,
+  Trunc,
+}
+
+/// Fixed-point decimal number representing `mantissa * 10^(-scale)`.
+pub struct Decimal {
+  mantissa: Int,
+  scale: Int,
+}
+
+@intrinsic("veyl.decimal.rescale")
+fn intrinsic_rescale(mantissa: Int, from_scale: Int, to_scale: Int, mode: Int) : Option<Int>
+
+@intrinsic("veyl.decimal.checked_mul_div")
+fn intrinsic_checked_mul_div(a: Int, b: Int, denom: Int, mode: Int) : Option<Int>
+
+fn mode_code(mode: RoundingMode) : Int {
+  return match mode {
+    RoundingMode::HalfEven => 0,
+    RoundingMode::Floor => 1,
+    RoundingMode::Ceil => 2,
+    RoundingMode::Trunc => 3,
+  }
+}
+
+fn max_scale(a: Int, b: Int) : Int {
+  if a >= b {
+    return a
+  } else {
+    return b
+  }
+}
+
+fn pow10_int(exp: Int) : Int {
+  let acc = 1
+  for i in 0..exp {
+    let acc = acc * 10
+  }
+  return acc
+}
+
+/// Construct a `Decimal` with `mantissa` and non-negative `scale`.
+pub fn decimal_new(mantissa: Int, scale: Int) : Decimal {
+  let s = if scale < 0 { 0 } else { scale }
+  return Decimal { mantissa: mantissa, scale: s }
+}
+
+/// Construct a `Decimal` from a whole integer (`scale = 0`).
+pub fn decimal_from_int(value: Int) : Decimal {
+  return Decimal { mantissa: value, scale: 0 }
+}
+
+/// Construct `0.00` (zero with scale 2).
+pub fn decimal_zero() : Decimal {
+  return Decimal { mantissa: 0, scale: 2 }
+}
+
+/// Construct a currency `Decimal` from integer cents (`scale = 2`).
+pub fn decimal_cents(cents: Int) : Decimal {
+  return Decimal { mantissa: cents, scale: 2 }
+}
+
+/// Return `true` when `d.mantissa == 0`.
+pub fn dec_is_zero(d: Decimal) : Bool {
+  return d.mantissa == 0
+}
+
+/// Return `true` when `d.mantissa > 0`.
+pub fn dec_is_positive(d: Decimal) : Bool {
+  return d.mantissa > 0
+}
+
+/// Return `true` when `d.mantissa < 0`.
+pub fn dec_is_negative(d: Decimal) : Bool {
+  return d.mantissa < 0
+}
+
+/// Return the absolute value of `d`.
+pub fn dec_abs(d: Decimal) : Decimal {
+  let m = if d.mantissa < 0 { -d.mantissa } else { d.mantissa }
+  return Decimal { mantissa: m, scale: d.scale }
+}
+
+/// Return `-d`.
+pub fn dec_neg(d: Decimal) : Decimal {
+  return Decimal { mantissa: -d.mantissa, scale: d.scale }
+}
+
+/// Rescale `d` to `target_scale` using `mode`, returning `Option::None` on overflow.
+pub fn dec_rescale(d: Decimal, target_scale: Int, mode: RoundingMode) : Option<Decimal> {
+  return match intrinsic_rescale(d.mantissa, d.scale, target_scale, mode_code(mode)) {
+    Option::Some(m) => Option::Some(Decimal { mantissa: m, scale: target_scale }),
+    Option::None => Option::None,
+  }
+}
+
+/// Checked decimal addition aligning to the larger scale.
+pub fn dec_checked_add(a: Decimal, b: Decimal) : Option<Decimal> {
+  let target = max_scale(a.scale, b.scale)
+  return match intrinsic_rescale(a.mantissa, a.scale, target, 0) {
+    Option::Some(ma) => match intrinsic_rescale(b.mantissa, b.scale, target, 0) {
+      Option::Some(mb) => Option::Some(Decimal { mantissa: ma + mb, scale: target }),
+      Option::None => Option::None,
+    },
+    Option::None => Option::None,
+  }
+}
+
+/// Checked decimal subtraction aligning to the larger scale.
+pub fn dec_checked_sub(a: Decimal, b: Decimal) : Option<Decimal> {
+  let target = max_scale(a.scale, b.scale)
+  return match intrinsic_rescale(a.mantissa, a.scale, target, 0) {
+    Option::Some(ma) => match intrinsic_rescale(b.mantissa, b.scale, target, 0) {
+      Option::Some(mb) => Option::Some(Decimal { mantissa: ma - mb, scale: target }),
+      Option::None => Option::None,
+    },
+    Option::None => Option::None,
+  }
+}
+
+/// Checked decimal multiplication at `a.scale + b.scale`.
+pub fn dec_checked_mul(a: Decimal, b: Decimal) : Option<Decimal> {
+  let target = a.scale + b.scale
+  return match intrinsic_checked_mul_div(a.mantissa, b.mantissa, 1, 0) {
+    Option::Some(m) => Option::Some(Decimal { mantissa: m, scale: target }),
+    Option::None => Option::None,
+  }
+}
+
+/// Checked decimal division `(a / b)` rounded to `result_scale`, returning `Option::None` on division by zero.
+pub fn dec_checked_div(
+  a: Decimal,
+  b: Decimal,
+  result_scale: Int,
+  mode: RoundingMode
+) : Option<Decimal> {
+  if b.mantissa == 0 || result_scale < 0 {
+    return Option::None
+  }
+  let shift = result_scale + b.scale - a.scale
+  if shift >= 0 {
+    let factor = pow10_int(shift)
+    return match intrinsic_checked_mul_div(a.mantissa, factor, b.mantissa, mode_code(mode)) {
+      Option::Some(m) => Option::Some(Decimal { mantissa: m, scale: result_scale }),
+      Option::None => Option::None,
+    }
+  } else {
+    let denom_factor = pow10_int(-shift)
+    let denom = b.mantissa * denom_factor
+    return match intrinsic_checked_mul_div(a.mantissa, 1, denom, mode_code(mode)) {
+      Option::Some(m) => Option::Some(Decimal { mantissa: m, scale: result_scale }),
+      Option::None => Option::None,
+    }
+  }
+}
+
+/// Infallible decimal addition (returns `decimal_zero()` on overflow).
+pub fn dec_add(a: Decimal, b: Decimal) : Decimal {
+  return match dec_checked_add(a, b) {
+    Option::Some(v) => v,
+    Option::None => decimal_zero(),
+  }
+}
+
+/// Infallible decimal subtraction (returns `decimal_zero()` on overflow).
+pub fn dec_sub(a: Decimal, b: Decimal) : Decimal {
+  return match dec_checked_sub(a, b) {
+    Option::Some(v) => v,
+    Option::None => decimal_zero(),
+  }
+}
+
+/// Infallible decimal multiplication (returns `decimal_zero()` on overflow).
+pub fn dec_mul(a: Decimal, b: Decimal) : Decimal {
+  return match dec_checked_mul(a, b) {
+    Option::Some(v) => v,
+    Option::None => decimal_zero(),
+  }
+}
+
+/// Infallible decimal division (returns `decimal_zero()` on division by zero).
+pub fn dec_div(a: Decimal, b: Decimal, result_scale: Int, mode: RoundingMode) : Decimal {
+  return match dec_checked_div(a, b, result_scale, mode) {
+    Option::Some(v) => v,
+    Option::None => decimal_zero(),
+  }
+}
+
+/// Return `true` if `a` and `b` represent the same exact decimal value across scales.
+pub fn dec_eq(a: Decimal, b: Decimal) : Bool {
+  return dec_is_zero(dec_sub(a, b))
+}
+
+/// Return `true` if `a < b`.
+pub fn dec_lt(a: Decimal, b: Decimal) : Bool {
+  return dec_is_negative(dec_sub(a, b))
+}
+
+/// Return `true` if `a <= b`.
+pub fn dec_le(a: Decimal, b: Decimal) : Bool {
+  let diff = dec_sub(a, b)
+  return diff.mantissa <= 0
+}
+
+/// Return `true` if `a > b`.
+pub fn dec_gt(a: Decimal, b: Decimal) : Bool {
+  return dec_is_positive(dec_sub(a, b))
+}
+
+/// Return `true` if `a >= b`.
+pub fn dec_ge(a: Decimal, b: Decimal) : Bool {
+  let diff = dec_sub(a, b)
+  return diff.mantissa >= 0
+}
+
+/// Conservation invariant helper: verify `a0 + b0 == a1 + b1` exactly.
+pub fn sum_conserved(a0: Decimal, b0: Decimal, a1: Decimal, b1: Decimal) : Bool {
+  return dec_eq(dec_add(a0, b0), dec_add(a1, b1))
+}
+
+/// Transfer invariant helper: verify `from1 == from0 - amt` and `amt >= 0`.
+pub fn transfer_valid(from0: Decimal, amt: Decimal, from1: Decimal) : Bool {
+  return dec_ge(amt, decimal_zero()) && dec_eq(from1, dec_sub(from0, amt))
+}

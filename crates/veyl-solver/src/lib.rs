@@ -1307,12 +1307,90 @@ impl<'a> Solver<'a> {
             "veyl.math.saturating_mul" => {
                 Ok(StateValue::Int(expect_i(0)?.saturating_mul(expect_i(1)?)))
             }
+            "veyl.decimal.rescale" => {
+                let mantissa = expect_i(0)? as i128;
+                let from_scale = expect_i(1)?;
+                let to_scale = expect_i(2)?;
+                let mode = expect_i(3)?;
+                if from_scale < 0 || to_scale < 0 {
+                    return Ok(opt_none());
+                }
+                if to_scale == from_scale {
+                    return Ok(opt_some(StateValue::Int(mantissa as i64)));
+                }
+                if to_scale > from_scale {
+                    let diff = (to_scale - from_scale) as u32;
+                    let res = 10_i128
+                        .checked_pow(diff)
+                        .and_then(|f| mantissa.checked_mul(f))
+                        .and_then(|v| i64::try_from(v).ok());
+                    Ok(res.map(|v| opt_some(StateValue::Int(v))).unwrap_or_else(opt_none))
+                } else {
+                    let diff = (from_scale - to_scale) as u32;
+                    let res = 10_i128
+                        .checked_pow(diff)
+                        .and_then(|d| round_div_i128(mantissa, d, mode))
+                        .and_then(|v| i64::try_from(v).ok());
+                    Ok(res.map(|v| opt_some(StateValue::Int(v))).unwrap_or_else(opt_none))
+                }
+            }
+            "veyl.decimal.checked_mul_div" => {
+                let a = expect_i(0)? as i128;
+                let b = expect_i(1)? as i128;
+                let denom = expect_i(2)? as i128;
+                let mode = expect_i(3)?;
+                let res = a
+                    .checked_mul(b)
+                    .and_then(|prod| round_div_i128(prod, denom, mode))
+                    .and_then(|v| i64::try_from(v).ok());
+                Ok(res.map(|v| opt_some(StateValue::Int(v))).unwrap_or_else(opt_none))
+            }
             _ => Err(vec![Diagnostic::error(
                 format!("Unknown intrinsic '{}'", name),
                 span,
             )]),
         }
     }
+}
+
+fn round_div_i128(num: i128, denom: i128, mode: i64) -> Option<i128> {
+    if denom == 0 {
+        return None;
+    }
+    let (n, d) = if denom < 0 {
+        (num.checked_neg()?, denom.checked_neg()?)
+    } else {
+        (num, denom)
+    };
+    let q = n / d;
+    let r = n % d;
+    if r == 0 {
+        return Some(q);
+    }
+    let rounded = match mode {
+        // 0 = HalfEven (Banker's rounding)
+        0 => {
+            let twice_r = r.abs().checked_mul(2)?;
+            if twice_r < d {
+                q
+            } else if twice_r > d || q % 2 != 0 {
+                if n >= 0 { q + 1 } else { q - 1 }
+            } else {
+                q
+            }
+        }
+        // 1 = Floor
+        1 => {
+            if n < 0 { q - 1 } else { q }
+        }
+        // 2 = Ceil
+        2 => {
+            if n > 0 { q + 1 } else { q }
+        }
+        // 3 = Trunc
+        _ => q,
+    };
+    Some(rounded)
 }
 
 fn match_pattern(
