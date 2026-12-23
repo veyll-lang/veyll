@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.8] — 2026-12-23
+
+Standard Library Phase S1: verified closed `Interval` arithmetic in `std::math`.
+
+### Added
+- **`std::math::Interval` (`std/math.vyl`):**
+  - Added `Interval { lo: Float, hi: Float }`, constructors `interval_new` and `interval_point`, and `impl Interval` methods (`is_valid`, `width`, `midpoint`, `contains`, `overlaps`, `add`, `sub`, `scale`, `hull`, `intersect`).
+- **Tests (`std/tests/interval.vyltest`):**
+  - Added verification suite for interval arithmetic, containment, hull, and intersection.
+
+---
+
 ## [0.5.7] — 2026-12-23
 
 Standard Library Phase S1: deterministic `@intrinsic` IEEE-754 float and checked/saturating integer math in `std::math`.

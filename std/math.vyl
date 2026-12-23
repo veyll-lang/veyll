@@ -207,3 +207,91 @@ pub fn is_even(x: Int) : Bool {
 pub fn is_odd(x: Int) : Bool {
   return (x % 2) != 0
 }
+
+// ── Verified Closed Interval Arithmetic ───────────────────────────────────
+
+/// A closed real interval `[lo, hi]` for verified numerical bounds.
+pub struct Interval {
+  lo: Float,
+  hi: Float,
+}
+
+/// Construct a closed interval `[lo, hi]`, ordering bounds if `lo > hi`.
+pub fn interval_new(lo: Float, hi: Float) : Interval {
+  if lo <= hi {
+    return Interval { lo: lo, hi: hi }
+  } else {
+    return Interval { lo: hi, hi: lo }
+  }
+}
+
+/// Construct a degenerate point interval `[x, x]`.
+pub fn interval_point(x: Float) : Interval {
+  return Interval { lo: x, hi: x }
+}
+
+impl Interval {
+  /// Return `true` when `self.lo <= self.hi`.
+  pub fn is_valid(self) : Bool {
+    return self.lo <= self.hi
+  }
+
+  /// Return the width `self.hi - self.lo`.
+  pub fn width(self) : Float {
+    return self.hi - self.lo
+  }
+
+  /// Return the midpoint `(self.lo + self.hi) / 2.0`.
+  pub fn midpoint(self) : Float {
+    return (self.lo + self.hi) / 2.0
+  }
+
+  /// Return `true` if `x` lies in `[self.lo, self.hi]`.
+  pub fn contains(self, x: Float) : Bool {
+    return x >= self.lo && x <= self.hi
+  }
+
+  /// Return `true` if `self` and `other` share at least one point.
+  pub fn overlaps(self, other: Interval) : Bool {
+    return self.lo <= other.hi && other.lo <= self.hi
+  }
+
+  /// Minkowski sum `[a.lo + b.lo, a.hi + b.hi]`.
+  pub fn add(self, other: Interval) : Interval {
+    return Interval { lo: self.lo + other.lo, hi: self.hi + other.hi }
+  }
+
+  /// Interval subtraction `[a.lo - b.hi, a.hi - b.lo]`.
+  pub fn sub(self, other: Interval) : Interval {
+    return Interval { lo: self.lo - other.hi, hi: self.hi - other.lo }
+  }
+
+  /// Scale an interval by factor `k`, preserving `lo <= hi` for negative `k`.
+  pub fn scale(self, k: Float) : Interval {
+    let a = self.lo * k
+    let b = self.hi * k
+    if a <= b {
+      return Interval { lo: a, hi: b }
+    } else {
+      return Interval { lo: b, hi: a }
+    }
+  }
+
+  /// Smallest interval enclosing both `self` and `other`.
+  pub fn hull(self, other: Interval) : Interval {
+    let lo = if self.lo <= other.lo { self.lo } else { other.lo }
+    let hi = if self.hi >= other.hi { self.hi } else { other.hi }
+    return Interval { lo: lo, hi: hi }
+  }
+
+  /// Return the intersection `[max(lo), min(hi)]` or `Option::None` if disjoint.
+  pub fn intersect(self, other: Interval) : Option<Interval> {
+    let lo = if self.lo >= other.lo { self.lo } else { other.lo }
+    let hi = if self.hi <= other.hi { self.hi } else { other.hi }
+    if lo <= hi {
+      return Option::Some(Interval { lo: lo, hi: hi })
+    } else {
+      return Option::None
+    }
+  }
+}
