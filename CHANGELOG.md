@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.17] — 2026-12-23
+
+Higher-order closure-powered iteration combinators in `std::iter`.
+
+### Added
+- **`std::iter` (`std/iter.vyl`):**
+  - Added `range_list`, `range_inclusive`, `iter_map`, `iter_filter`, `iter_fold`, `iter_reduce`, `iter_any`, `iter_all`, `iter_count_where`, and `iter_find`.
+- **Tests (`std/tests/iter.vyltest`):**
+  - Added verification suite for range generation and higher-order closure combinators.
+
+---
+
 ## [0.5.16] — 2026-12-23
 
 Deterministic string parsing functions (`parse_int`, `parse_float`, `parse_bool`) in `std::string`.

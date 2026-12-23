@@ -1,7 +1,7 @@
 #![no_prelude]
-/// Veyll std::iter — Bounded deterministic iteration helpers
+/// Veyll `std::iter` — Bounded deterministic iteration and higher-order combinators.
 
-/// Sum integers in the half-open range [start, end).
+/// Sum integers in the half-open range `[start, end)`.
 pub fn sum_range(start: Int, end: Int) : Int {
   let acc = 0
   for i in start..end {
@@ -10,7 +10,7 @@ pub fn sum_range(start: Int, end: Int) : Int {
   return acc
 }
 
-/// Count positive elements in a List<Int>.
+/// Count positive elements in a `List<Int>`.
 pub fn count_positive(xs: List<Int>) : Int {
   let n = xs.len()
   let count = 0
@@ -20,4 +20,116 @@ pub fn count_positive(xs: List<Int>) : Int {
     }
   }
   return count
+}
+
+/// Materialize the half-open integer range `[start, end)` as a `List<Int>`.
+pub fn range_list(start: Int, end: Int) : List<Int> {
+  let out : List<Int> = []
+  for i in start..end {
+    let out = push(out, i)
+  }
+  return out
+}
+
+/// Materialize the closed integer range `[start, end]` as a `List<Int>`.
+pub fn range_inclusive(start: Int, end: Int) : List<Int> {
+  return range_list(start, end + 1)
+}
+
+/// Apply closure `f` to every element of `xs`, returning a new `List<U>`.
+pub fn iter_map<T, U>(xs: List<T>, f: Fn) : List<U> {
+  let out : List<U> = []
+  let n = xs.len()
+  for i in 0..n {
+    let out = push(out, f(xs[i]))
+  }
+  return out
+}
+
+/// Keep only elements of `xs` for which `pred(elem)` returns `true`.
+pub fn iter_filter<T>(xs: List<T>, pred: Fn) : List<T> {
+  let out : List<T> = []
+  let n = xs.len()
+  for i in 0..n {
+    let elem = xs[i]
+    if pred(elem) {
+      let out = push(out, elem)
+    }
+  }
+  return out
+}
+
+/// Left-fold `xs` from `init` using `f(acc, elem)`.
+pub fn iter_fold<T, A>(xs: List<T>, init: A, f: Fn) : A {
+  let acc = init
+  let n = xs.len()
+  for i in 0..n {
+    let acc = f(acc, xs[i])
+  }
+  return acc
+}
+
+/// Reduce `xs` using `f(acc, elem)`, returning `Option::None` if `xs` is empty.
+pub fn iter_reduce<T>(xs: List<T>, f: Fn) : Option<T> {
+  let n = xs.len()
+  if n == 0 {
+    return Option::None
+  } else {
+    let acc = xs[0]
+    for i in 1..n {
+      let acc = f(acc, xs[i])
+    }
+    return Option::Some(acc)
+  }
+}
+
+/// Return `true` if `pred(elem)` holds for at least one element of `xs`.
+pub fn iter_any<T>(xs: List<T>, pred: Fn) : Bool {
+  let found = false
+  let n = xs.len()
+  for i in 0..n {
+    if pred(xs[i]) {
+      let found = true
+    }
+  }
+  return found
+}
+
+/// Return `true` if `pred(elem)` holds for every element of `xs`.
+pub fn iter_all<T>(xs: List<T>, pred: Fn) : Bool {
+  let ok = true
+  let n = xs.len()
+  for i in 0..n {
+    if !pred(xs[i]) {
+      let ok = false
+    }
+  }
+  return ok
+}
+
+/// Count elements of `xs` satisfying `pred(elem)`.
+pub fn iter_count_where<T>(xs: List<T>, pred: Fn) : Int {
+  let count = 0
+  let n = xs.len()
+  for i in 0..n {
+    if pred(xs[i]) {
+      let count = count + 1
+    }
+  }
+  return count
+}
+
+/// Return the first element of `xs` satisfying `pred(elem)`, or `Option::None`.
+pub fn iter_find<T>(xs: List<T>, pred: Fn) : Option<T> {
+  let result : Option<T> = Option::None
+  let n = xs.len()
+  for i in 0..n {
+    if result.is_none() {
+      let elem = xs[i]
+      if pred(elem) {
+        let result = Option::Some(elem)
+      }
+    }
+  }
+  return result
 }
