@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.18] — 2026-12-23
+
+Structural and aggregation combinators in `std::iter`.
+
+### Added
+- **`std::iter` (`std/iter.vyl`):**
+  - Added `iter_take`, `iter_skip`, `iter_zip`, `iter_enumerate`, `iter_sum`, `iter_product`, `iter_min`, `iter_max`, and `iter_flatten`.
+- **Tests (`std/tests/iter.vyltest`):**
+  - Expanded iteration test suite with structural slicing, zipping, flattening, and aggregation checks.
+
+---
+
 ## [0.5.17] — 2026-12-23
 
 Higher-order closure-powered iteration combinators in `std::iter`.

@@ -46,3 +46,39 @@ test iter_predicates_and_find {
   }
   assert iter_find(xs, |x| x > 100).is_none()
 }
+
+test iter_structural_and_aggregations {
+  let xs = [10, 20, 30, 40]
+  let taken = iter_take(xs, 2)
+  assert taken.len() == 2
+  assert taken[1] == 20
+
+  let skipped = iter_skip(xs, 2)
+  assert skipped.len() == 2
+  assert skipped[0] == 30
+
+  let zipped = iter_zip([1, 2, 3], ["a", "b"])
+  assert zipped.len() == 2
+
+  let enumed = iter_enumerate(["x", "y"])
+  assert enumed.len() == 2
+
+  assert iter_sum(xs) == 100
+  assert iter_product([2, 3, 4]) == 24
+
+  assert match iter_min(xs) {
+    Option::Some(v) => v == 10,
+    Option::None => false,
+  }
+  assert match iter_max(xs) {
+    Option::Some(v) => v == 40,
+    Option::None => false,
+  }
+  let empty : List<Int> = []
+  assert iter_min(empty).is_none()
+  assert iter_max(empty).is_none()
+
+  let flat = iter_flatten([[1, 2], [3], [4, 5]])
+  assert flat.len() == 5
+  assert iter_sum(flat) == 15
+}

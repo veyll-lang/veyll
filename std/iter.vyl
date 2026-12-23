@@ -133,3 +133,110 @@ pub fn iter_find<T>(xs: List<T>, pred: Fn) : Option<T> {
   }
   return result
 }
+
+/// Take at most the first `count` elements of `xs`.
+pub fn iter_take<T>(xs: List<T>, count: Int) : List<T> {
+  let out : List<T> = []
+  let limit = min(max(count, 0), xs.len())
+  for i in 0..limit {
+    let out = push(out, xs[i])
+  }
+  return out
+}
+
+/// Skip the first `count` elements of `xs`.
+pub fn iter_skip<T>(xs: List<T>, count: Int) : List<T> {
+  let out : List<T> = []
+  let n = xs.len()
+  let start = min(max(count, 0), n)
+  for i in start..n {
+    let out = push(out, xs[i])
+  }
+  return out
+}
+
+/// Zip two lists into a `List<(A, B)>` truncated to the shorter length.
+pub fn iter_zip<A, B>(a: List<A>, b: List<B>) : List<(A, B)> {
+  let out : List<(A, B)> = []
+  let n = min(a.len(), b.len())
+  for i in 0..n {
+    let out = push(out, (a[i], b[i]))
+  }
+  return out
+}
+
+/// Pair each element of `xs` with its zero-based index `(i, elem)`.
+pub fn iter_enumerate<T>(xs: List<T>) : List<(Int, T)> {
+  let out : List<(Int, T)> = []
+  let n = xs.len()
+  for i in 0..n {
+    let out = push(out, (i, xs[i]))
+  }
+  return out
+}
+
+/// Sum all integers in `xs` (returns `0` for empty list).
+pub fn iter_sum(xs: List<Int>) : Int {
+  let acc = 0
+  let n = xs.len()
+  for i in 0..n {
+    let acc = acc + xs[i]
+  }
+  return acc
+}
+
+/// Multiply all integers in `xs` (returns `1` for empty list).
+pub fn iter_product(xs: List<Int>) : Int {
+  let acc = 1
+  let n = xs.len()
+  for i in 0..n {
+    let acc = acc * xs[i]
+  }
+  return acc
+}
+
+/// Return the minimum element of `xs`, or `Option::None` if empty.
+pub fn iter_min(xs: List<Int>) : Option<Int> {
+  let n = xs.len()
+  if n == 0 {
+    return Option::None
+  } else {
+    let best = xs[0]
+    for i in 1..n {
+      if xs[i] < best {
+        let best = xs[i]
+      }
+    }
+    return Option::Some(best)
+  }
+}
+
+/// Return the maximum element of `xs`, or `Option::None` if empty.
+pub fn iter_max(xs: List<Int>) : Option<Int> {
+  let n = xs.len()
+  if n == 0 {
+    return Option::None
+  } else {
+    let best = xs[0]
+    for i in 1..n {
+      if xs[i] > best {
+        let best = xs[i]
+      }
+    }
+    return Option::Some(best)
+  }
+}
+
+/// Flatten a `List<List<T>>` one level deep.
+pub fn iter_flatten<T>(nested: List<List<T>>) : List<T> {
+  let out : List<T> = []
+  let outer_n = nested.len()
+  for i in 0..outer_n {
+    let inner = nested[i]
+    let inner_n = inner.len()
+    for j in 0..inner_n {
+      let out = push(out, inner[j])
+    }
+  }
+  return out
+}
