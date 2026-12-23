@@ -1,0 +1,24 @@
+/// Verification suite for `std::fmt` (`v0.5.19`)
+
+use std::fmt
+
+test fmt_padding_hex_and_rows {
+  assert pad_left("7", 3, "0") == "007"
+  assert pad_right("veyl", 6, ".") == "veyl.."
+  assert align_center("hi", 6, "-") == "--hi--"
+  assert int_to_hex(255) == "0xff"
+  assert int_to_hex(-16) == "-0x10"
+
+  assert format_kv("mode", "strict") == "mode=strict"
+  assert format_row("tick", "14", 6) == "tick   | 14"
+  assert format_tick(5) == "t=05"
+  assert format_timeline_id(3) == "#03"
+}
+
+test fmt_accessibility_markers {
+  assert format_status(true, "NonNeg") == "● NonNeg"
+  assert format_status(false, "NonNeg") == "✕ NonNeg"
+  assert format_verified("VERIFIED") == "● VERIFIED"
+  assert format_branched("CONVERGED") == "▲ CONVERGED"
+  assert format_violated("PRUNED") == "✕ PRUNED"
+}

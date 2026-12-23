@@ -1,5 +1,28 @@
 #![no_prelude]
-/// Veyll std::fmt — Deterministic formatting helpers
+/// Veyll `std::fmt` — Deterministic formatting, padding, hex, and geometric status markers.
+
+/// Geometric accessibility marker for Satisfied / Verified state.
+pub const MARKER_VERIFIED : String = "●"
+/// Geometric accessibility marker for Branched / Converged state.
+pub const MARKER_BRANCHED : String = "▲"
+/// Geometric accessibility marker for Violated / Pruned state.
+pub fn marker_violated() : String {
+  return "✕"
+}
+/// Constant geometric accessibility marker for Violated / Pruned state.
+pub const MARKER_VIOLATED : String = "✕"
+
+/// Left-pad `s` with `fill` up to `width` characters.
+@intrinsic("veyl.fmt.pad_left")
+pub fn pad_left(s: String, width: Int, fill: String) : String
+
+/// Right-pad `s` with `fill` up to `width` characters.
+@intrinsic("veyl.fmt.pad_right")
+pub fn pad_right(s: String, width: Int, fill: String) : String
+
+/// Format an integer as lowercase `0x`-prefixed hexadecimal.
+@intrinsic("veyl.fmt.int_to_hex")
+pub fn int_to_hex(n: Int) : String
 
 /// Format a key-value pair as `key=value`.
 pub fn format_kv(key: String, value: String) : String {
@@ -13,4 +36,47 @@ pub fn format_status(ok: Bool, label: String) : String {
   } else {
     return "✕ " + label
   }
+}
+
+/// Format a verified/satisfied status line with `●`.
+pub fn format_verified(label: String) : String {
+  return MARKER_VERIFIED + " " + label
+}
+
+/// Format a branched/converged status line with `▲`.
+pub fn format_branched(label: String) : String {
+  return MARKER_BRANCHED + " " + label
+}
+
+/// Format a violated/pruned status line with `✕`.
+pub fn format_violated(label: String) : String {
+  return MARKER_VIOLATED + " " + label
+}
+
+/// Center-align `s` within `width` using `fill`.
+pub fn align_center(s: String, width: Int, fill: String) : String {
+  let n = s.len()
+  if n >= width {
+    return s
+  } else {
+    let total = width - n
+    let left_pad = total / 2
+    let padded_left = pad_left(s, n + left_pad, fill)
+    return pad_right(padded_left, width, fill)
+  }
+}
+
+/// Format a two-column table row with fixed left-column width.
+pub fn format_row(left: String, right: String, left_width: Int) : String {
+  return pad_right(left, left_width, " ") + " | " + right
+}
+
+/// Format a logical tick as `t=00` (zero-padded to 2 digits).
+pub fn format_tick(tick: Int) : String {
+  return "t=" + pad_left(tick.to_string(), 2, "0")
+}
+
+/// Format a timeline identifier as `#01` (zero-padded to 2 digits).
+pub fn format_timeline_id(id: Int) : String {
+  return "#" + pad_left(id.to_string(), 2, "0")
 }

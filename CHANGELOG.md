@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.19] — 2026-12-23
+
+Production formatting, padding, hexadecimal, and geometric accessibility markers in `std::fmt`.
+
+### Added
+- **Formatting Intrinsics (`veyl-solver`):**
+  - Implemented `veyl.fmt.pad_left`, `veyl.fmt.pad_right`, and `veyl.fmt.int_to_hex`.
+- **`std::fmt` (`std/fmt.vyl`):**
+  - Added `MARKER_VERIFIED` (`●`), `MARKER_BRANCHED` (`▲`), `MARKER_VIOLATED` (`✕`), `pad_left`, `pad_right`, `align_center`, `int_to_hex`, `format_verified`, `format_branched`, `format_violated`, `format_row`, `format_tick`, and `format_timeline_id`.
+- **Tests (`std/tests/fmt.vyltest`):**
+  - Added verification suite for padding, alignment, hex output, table rows, and status markers.
+
+---
+
 ## [0.5.18] — 2026-12-23
 
 Structural and aggregation combinators in `std::iter`.

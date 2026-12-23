@@ -1654,6 +1654,51 @@ impl<'a> Solver<'a> {
                 }
                 _ => Err(vec![Diagnostic::error("veyl.str.is_ascii_digits expects String", span)]),
             },
+            "veyl.fmt.pad_left" => match (args.first(), args.get(1), args.get(2)) {
+                (Some(StateValue::String(s)), Some(StateValue::Int(w)), Some(StateValue::String(fill))) => {
+                    let width = (*w).max(0) as usize;
+                    let char_len = s.chars().count();
+                    if char_len >= width {
+                        Ok(StateValue::String(s.clone()))
+                    } else {
+                        let ch = fill.chars().next().unwrap_or(' ');
+                        let mut out = String::new();
+                        for _ in 0..(width - char_len) {
+                            out.push(ch);
+                        }
+                        out.push_str(s);
+                        Ok(StateValue::String(out))
+                    }
+                }
+                _ => Err(vec![Diagnostic::error("veyl.fmt.pad_left expects (String, Int, String)", span)]),
+            },
+            "veyl.fmt.pad_right" => match (args.first(), args.get(1), args.get(2)) {
+                (Some(StateValue::String(s)), Some(StateValue::Int(w)), Some(StateValue::String(fill))) => {
+                    let width = (*w).max(0) as usize;
+                    let char_len = s.chars().count();
+                    if char_len >= width {
+                        Ok(StateValue::String(s.clone()))
+                    } else {
+                        let ch = fill.chars().next().unwrap_or(' ');
+                        let mut out = s.clone();
+                        for _ in 0..(width - char_len) {
+                            out.push(ch);
+                        }
+                        Ok(StateValue::String(out))
+                    }
+                }
+                _ => Err(vec![Diagnostic::error("veyl.fmt.pad_right expects (String, Int, String)", span)]),
+            },
+            "veyl.fmt.int_to_hex" => match args.first() {
+                Some(StateValue::Int(n)) => {
+                    if *n < 0 {
+                        Ok(StateValue::String(format!("-0x{:x}", n.unsigned_abs())))
+                    } else {
+                        Ok(StateValue::String(format!("0x{:x}", *n)))
+                    }
+                }
+                _ => Err(vec![Diagnostic::error("veyl.fmt.int_to_hex expects Int", span)]),
+            },
             _ => Err(vec![Diagnostic::error(
                 format!("Unknown intrinsic '{}'", name),
                 span,
