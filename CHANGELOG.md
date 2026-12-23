@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.16] — 2026-12-23
+
+Deterministic string parsing functions (`parse_int`, `parse_float`, `parse_bool`) in `std::string`.
+
+### Added
+- **String Parser Intrinsics (`veyl-solver`):**
+  - Implemented `veyl.str.parse_int`, `veyl.str.parse_float` (rejecting non-finite `NaN`/`inf`), and `veyl.str.is_ascii_digits`.
+- **`std::string` (`std/string.vyl`):**
+  - Added `parse_int`, `parse_float`, `parse_bool`, `parse_int_or`, and `is_ascii_digits`.
+- **Tests (`std/tests/string.vyltest`):**
+  - Expanded string test suite with valid and error-path parsing assertions.
+
+---
+
 ## [0.5.15] — 2026-12-23
 
 UTF-8 string intrinsics and core string manipulation utilities in `std::string`.

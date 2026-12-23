@@ -30,3 +30,29 @@ test string_transforms_split_join_slice {
   assert parts[2] == "c"
   assert str_join(parts, "|") == "a|b|c"
 }
+
+test string_parsers {
+  assert parse_int("42").is_ok()
+  assert parse_int_or(" -12 ", 0) == -12
+  assert parse_int("abc").is_err()
+  assert parse_int_or("abc", 99) == 99
+
+  assert parse_float("3.14").is_ok()
+  assert parse_float("NaN").is_err()
+  assert parse_float("inf").is_err()
+  assert parse_float("xyz").is_err()
+
+  assert match parse_bool(" true ") {
+    Result::Ok(b) => b,
+    Result::Err(_) => false,
+  }
+  assert match parse_bool("false") {
+    Result::Ok(b) => !b,
+    Result::Err(_) => false,
+  }
+  assert parse_bool("yes").is_err()
+
+  assert is_ascii_digits("0123456789")
+  assert !is_ascii_digits("-12")
+  assert !is_ascii_digits("")
+}

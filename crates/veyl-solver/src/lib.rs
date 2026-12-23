@@ -1257,6 +1257,16 @@ impl<'a> Solver<'a> {
             variant: "None".to_string(),
             payload: Vec::new(),
         };
+        let res_ok = |v: StateValue| StateValue::Enum {
+            enum_name: "Result".to_string(),
+            variant: "Ok".to_string(),
+            payload: vec![v],
+        };
+        let res_err = |msg: &str| StateValue::Enum {
+            enum_name: "Result".to_string(),
+            variant: "Err".to_string(),
+            payload: vec![StateValue::String(msg.to_string())],
+        };
         let expect_f = |idx: usize| -> Result<f64, Vec<Diagnostic>> {
             match args.get(idx) {
                 Some(StateValue::Float(f)) => Ok(*f),
@@ -1623,6 +1633,26 @@ impl<'a> Solver<'a> {
                     Ok(StateValue::String(s.repeat(count)))
                 }
                 _ => Err(vec![Diagnostic::error("veyl.str.repeat expects (String, Int)", span)]),
+            },
+            "veyl.str.parse_int" => match args.first() {
+                Some(StateValue::String(s)) => match s.trim().parse::<i64>() {
+                    Ok(v) => Ok(res_ok(StateValue::Int(v))),
+                    Err(_) => Ok(res_err("invalid integer")),
+                },
+                _ => Err(vec![Diagnostic::error("veyl.str.parse_int expects String", span)]),
+            },
+            "veyl.str.parse_float" => match args.first() {
+                Some(StateValue::String(s)) => match s.trim().parse::<f64>() {
+                    Ok(v) if v.is_finite() => Ok(res_ok(StateValue::Float(v))),
+                    _ => Ok(res_err("invalid or non-finite float")),
+                },
+                _ => Err(vec![Diagnostic::error("veyl.str.parse_float expects String", span)]),
+            },
+            "veyl.str.is_ascii_digits" => match args.first() {
+                Some(StateValue::String(s)) => {
+                    Ok(StateValue::Bool(!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.str.is_ascii_digits expects String", span)]),
             },
             _ => Err(vec![Diagnostic::error(
                 format!("Unknown intrinsic '{}'", name),
