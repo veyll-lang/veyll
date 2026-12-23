@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.6] — 2026-12-23
+
+Standard Library Phase S1: production `std::result` combinators and verification suite.
+
+### Added
+- **`std::result` (`std/result.vyl`):**
+  - Added `is_err_res`, `is_ok_val<T, E>`, `is_err_val<T, E>`, `unwrap_or_res<T, E>`, `unwrap_err_or<T, E>`, `ok_opt<T, E>`, `err_opt<T, E>`, `or_res<T, E>`, `and_res<T, U, E>`, `contains_ok_int`, and `map_add_ok_int`.
+- **Tests (`std/tests/result.vyltest`):**
+  - Added verification suite covering all `std::result` combinators.
+
+---
+
 ## [0.5.5] — 2026-12-23
 
 Standard Library Phase S1: production `std::option` combinators and verification suite.

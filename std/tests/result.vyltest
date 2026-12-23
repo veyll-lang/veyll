@@ -1,0 +1,44 @@
+/// Verification suite for `std::result` (`v0.5.6`)
+
+use std::result
+
+test result_predicates_and_unwrap {
+  let ok_v : Result<Int, String> = Result::Ok(21)
+  let err_v : Result<Int, String> = Result::Err("overflow")
+
+  assert is_ok_res(ok_v)
+  assert !is_err_res(ok_v)
+  assert is_err_res(err_v)
+  assert is_ok_val(ok_v)
+  assert is_err_val(err_v)
+
+  assert unwrap_or_err_int(ok_v, 0) == 21
+  assert unwrap_or_err_int(err_v, -1) == -1
+  assert unwrap_or_res(ok_v, 0) == 21
+  assert unwrap_or_res(err_v, 99) == 99
+  assert unwrap_err_or(err_v, "none") == "overflow"
+  assert unwrap_err_or(ok_v, "none") == "none"
+}
+
+test result_conversions_and_combinators {
+  let ok1 : Result<Int, String> = Result::Ok(10)
+  let ok2 : Result<Int, String> = Result::Ok(20)
+  let err1 : Result<Int, String> = Result::Err("e1")
+
+  assert ok_opt(ok1).is_some()
+  assert ok_opt(err1).is_none()
+  assert err_opt(err1).is_some()
+  assert err_opt(ok1).is_none()
+
+  assert unwrap_or_res(or_res(ok1, ok2), 0) == 10
+  assert unwrap_or_res(or_res(err1, ok2), 0) == 20
+  assert unwrap_or_res(and_res(ok1, ok2), 0) == 20
+  assert is_err_res(and_res(err1, ok2))
+
+  assert contains_ok_int(ok1, 10)
+  assert !contains_ok_int(ok1, 99)
+  assert !contains_ok_int(err1, 10)
+
+  assert unwrap_or_res(map_add_ok_int(ok1, 5), 0) == 15
+  assert is_err_res(map_add_ok_int(err1, 5))
+}

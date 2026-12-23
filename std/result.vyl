@@ -1,7 +1,27 @@
 #![no_prelude]
-/// Veyll std::result — Result<T, E> temporal helpers
+/// Veyll `std::result` — Deterministic error-handling combinators (`Result<T, E>`).
 
-/// Unwrap a Result<Int, String> or return a default fallback value.
+/// Return `true` if the `Result<Int, String>` is `Result::Ok`.
+pub fn is_ok_res(res: Result<Int, String>) : Bool {
+  return res.is_ok()
+}
+
+/// Return `true` if the `Result<Int, String>` is `Result::Err`.
+pub fn is_err_res(res: Result<Int, String>) : Bool {
+  return res.is_err()
+}
+
+/// Return `true` if a generic `Result<T, E>` is `Result::Ok`.
+pub fn is_ok_val<T, E>(res: Result<T, E>) : Bool {
+  return res.is_ok()
+}
+
+/// Return `true` if a generic `Result<T, E>` is `Result::Err`.
+pub fn is_err_val<T, E>(res: Result<T, E>) : Bool {
+  return res.is_err()
+}
+
+/// Unwrap a `Result<Int, String>` or return a default fallback value.
 pub fn unwrap_or_err_int(res: Result<Int, String>, fallback: Int) : Int {
   return match res {
     Result::Ok(v) => v,
@@ -9,7 +29,66 @@ pub fn unwrap_or_err_int(res: Result<Int, String>, fallback: Int) : Int {
   }
 }
 
-/// Return true if the Result is Ok.
-pub fn is_ok_res(res: Result<Int, String>) : Bool {
-  return res.is_ok()
+/// Unwrap a generic `Result<T, E>` or return `fallback` on `Result::Err`.
+pub fn unwrap_or_res<T, E>(res: Result<T, E>, fallback: T) : T {
+  return match res {
+    Result::Ok(v) => v,
+    Result::Err(_) => fallback,
+  }
+}
+
+/// Unwrap the error payload of `Result<T, E>` or return `fallback` on `Result::Ok`.
+pub fn unwrap_err_or<T, E>(res: Result<T, E>, fallback: E) : E {
+  return match res {
+    Result::Ok(_) => fallback,
+    Result::Err(e) => e,
+  }
+}
+
+/// Convert `Result<T, E>` into `Option<T>`, discarding any `Err` payload.
+pub fn ok_opt<T, E>(res: Result<T, E>) : Option<T> {
+  return match res {
+    Result::Ok(v) => Option::Some(v),
+    Result::Err(_) => Option::None,
+  }
+}
+
+/// Convert `Result<T, E>` into `Option<E>`, discarding any `Ok` payload.
+pub fn err_opt<T, E>(res: Result<T, E>) : Option<E> {
+  return match res {
+    Result::Ok(_) => Option::None,
+    Result::Err(e) => Option::Some(e),
+  }
+}
+
+/// Return `a` if it is `Result::Ok`, otherwise return `b`.
+pub fn or_res<T, E>(a: Result<T, E>, b: Result<T, E>) : Result<T, E> {
+  return match a {
+    Result::Ok(v) => Result::Ok(v),
+    Result::Err(_) => b,
+  }
+}
+
+/// Return `b` if `a` is `Result::Ok`, otherwise propagate `a`'s `Result::Err`.
+pub fn and_res<T, U, E>(a: Result<T, E>, b: Result<U, E>) : Result<U, E> {
+  return match a {
+    Result::Ok(_) => b,
+    Result::Err(e) => Result::Err(e),
+  }
+}
+
+/// Return `true` if `res` is `Result::Ok(target)`.
+pub fn contains_ok_int(res: Result<Int, String>, target: Int) : Bool {
+  return match res {
+    Result::Ok(v) => v == target,
+    Result::Err(_) => false,
+  }
+}
+
+/// Add `delta` to `Result::Ok(v)`, leaving `Result::Err(e)` untouched.
+pub fn map_add_ok_int(res: Result<Int, String>, delta: Int) : Result<Int, String> {
+  return match res {
+    Result::Ok(v) => Result::Ok(v + delta),
+    Result::Err(e) => Result::Err(e),
+  }
 }
