@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.12] — 2026-12-23
+
+Deterministic `List<T>` intrinsics and persistent collection API in `std::collections`.
+
+### Added
+- **List Intrinsics (`veyl-solver`):**
+  - Implemented `veyl.list.{push,pop,drop_last,get,set,slice,concat,reverse,sort_int,sort_str,dedup_int,contains}`.
+- **`std::collections` (`std/collections.vyl`):**
+  - Added `list_push`, `list_pop`, `list_drop_last`, `list_get`, `list_set`, `list_slice`, `list_concat`, `list_reverse`, `list_sort_int`, `list_sort_str`, `list_dedup_int`, `list_contains`, `list_is_empty`, `list_first`, and `list_last`.
+- **Tests (`std/tests/collections_list.vyltest`):**
+  - Added verification suite for all persistent `List<T>` operations.
+
+---
+
 ## [0.5.11] — 2026-12-23
 
 Deterministic closures (`|x| expr`) and higher-order function calls (`Fn`).

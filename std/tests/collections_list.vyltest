@@ -1,0 +1,65 @@
+/// Verification suite for `std::collections` List<T> API (`v0.5.12`)
+
+use std::collections
+
+test list_push_pop_get_set {
+  let empty : List<Int> = []
+  assert list_is_empty(empty)
+  assert list_first(empty).is_none()
+  assert list_last(empty).is_none()
+
+  let xs = list_push(list_push(list_push(empty, 10), 20), 30)
+  assert xs.len() == 3
+  assert !list_is_empty(xs)
+  assert list_contains(xs, 20)
+  assert !list_contains(xs, 99)
+
+  assert match list_get(xs, 1) {
+    Option::Some(v) => v == 20,
+    Option::None => false,
+  }
+  assert list_get(xs, 9).is_none()
+
+  let updated = list_set(xs, 1, 25)
+  assert updated[1] == 25
+  assert xs[1] == 20
+
+  assert match list_pop(xs) {
+    Option::Some(v) => v == 30,
+    Option::None => false,
+  }
+  let dropped = list_drop_last(xs)
+  assert dropped.len() == 2
+  assert dropped[1] == 20
+}
+
+test list_slice_concat_reverse_sort_dedup {
+  let a = [3, 1, 4, 1, 5]
+  let b = [9, 2]
+  let both = list_concat(a, b)
+  assert both.len() == 7
+
+  let sl = list_slice(both, 1, 4)
+  assert sl.len() == 3
+  assert sl[0] == 1
+  assert sl[1] == 4
+  assert sl[2] == 1
+
+  let rev = list_reverse([1, 2, 3])
+  assert rev[0] == 3
+  assert rev[2] == 1
+
+  let sorted = list_sort_int(a)
+  assert sorted[0] == 1
+  assert sorted[1] == 1
+  assert sorted[4] == 5
+
+  let deduped = list_dedup_int(a)
+  assert deduped.len() == 4
+  assert deduped[0] == 1
+  assert deduped[3] == 5
+
+  let words = list_sort_str(["zeta", "alpha", "mu"])
+  assert words[0] == "alpha"
+  assert words[2] == "zeta"
+}

@@ -1,13 +1,67 @@
 #![no_prelude]
-// Veyll std::collections — Bounded temporal counter
+/// Veyll `std::collections` — Deterministic persistent collections (`List`, `Map`, `IntSet`, `IntDeque`, `RingBuffer`).
 
-pub state Count(t) : Int = 0
+// ── List<T> Persistent Operations ─────────────────────────────────────────
 
-constraint NonNegativeCount {
-  forall t: Count(t) >= 0
+/// Append `item` to the end of `xs`, returning a new `List<T>`.
+@intrinsic("veyl.list.push")
+pub fn list_push<T>(xs: List<T>, item: T) : List<T>
+
+/// Return `Option::Some(last)` if `xs` is non-empty, otherwise `Option::None`.
+@intrinsic("veyl.list.pop")
+pub fn list_pop<T>(xs: List<T>) : Option<T>
+
+/// Return a new `List<T>` with the last element removed (empty if already empty).
+@intrinsic("veyl.list.drop_last")
+pub fn list_drop_last<T>(xs: List<T>) : List<T>
+
+/// Safely index `xs` at `idx`, returning `Option::None` if out of bounds.
+@intrinsic("veyl.list.get")
+pub fn list_get<T>(xs: List<T>, idx: Int) : Option<T>
+
+/// Return a new `List<T>` with element at `idx` replaced by `val` (no-op if out of bounds).
+@intrinsic("veyl.list.set")
+pub fn list_set<T>(xs: List<T>, idx: Int, val: T) : List<T>
+
+/// Return the half-open slice `xs[start..end]`, clamped to list bounds.
+@intrinsic("veyl.list.slice")
+pub fn list_slice<T>(xs: List<T>, start: Int, end: Int) : List<T>
+
+/// Concatenate two lists `a` and `b`.
+@intrinsic("veyl.list.concat")
+pub fn list_concat<T>(a: List<T>, b: List<T>) : List<T>
+
+/// Return a reversed copy of `xs`.
+@intrinsic("veyl.list.reverse")
+pub fn list_reverse<T>(xs: List<T>) : List<T>
+
+/// Return a sorted copy of `List<Int>` in ascending order.
+@intrinsic("veyl.list.sort_int")
+pub fn list_sort_int(xs: List<Int>) : List<Int>
+
+/// Return a sorted copy of `List<String>` in lexicographical order.
+@intrinsic("veyl.list.sort_str")
+pub fn list_sort_str(xs: List<String>) : List<String>
+
+/// Return a sorted, deduplicated copy of `List<Int>`.
+@intrinsic("veyl.list.dedup_int")
+pub fn list_dedup_int(xs: List<Int>) : List<Int>
+
+/// Return `true` if `xs` contains `item`.
+@intrinsic("veyl.list.contains")
+pub fn list_contains<T>(xs: List<T>, item: T) : Bool
+
+/// Return `true` if `xs` has zero elements.
+pub fn list_is_empty<T>(xs: List<T>) : Bool {
+  return xs.len() == 0
 }
 
-pub branch push_item {
-  commit ~> Count(t + 1) = Count(t) + 1
-  revert ~> Count(t + 1) = Count(t)
+/// Return the first element of `xs`, or `Option::None` if empty.
+pub fn list_first<T>(xs: List<T>) : Option<T> {
+  return list_get(xs, 0)
+}
+
+/// Return the last element of `xs`, or `Option::None` if empty.
+pub fn list_last<T>(xs: List<T>) : Option<T> {
+  return list_pop(xs)
 }

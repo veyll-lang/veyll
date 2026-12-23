@@ -1368,6 +1368,125 @@ impl<'a> Solver<'a> {
                     .and_then(|v| i64::try_from(v).ok());
                 Ok(res.map(|v| opt_some(StateValue::Int(v))).unwrap_or_else(opt_none))
             }
+            "veyl.list.push" => match (args.first(), args.get(1)) {
+                (Some(StateValue::List(xs)), Some(item)) => {
+                    let mut next = xs.clone();
+                    next.push(item.clone());
+                    Ok(StateValue::List(next))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.list.push expects (List, item)", span)]),
+            },
+            "veyl.list.pop" => match args.first() {
+                Some(StateValue::List(xs)) => {
+                    Ok(xs.last().cloned().map(opt_some).unwrap_or_else(opt_none))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.list.pop expects List", span)]),
+            },
+            "veyl.list.drop_last" => match args.first() {
+                Some(StateValue::List(xs)) => {
+                    let mut next = xs.clone();
+                    next.pop();
+                    Ok(StateValue::List(next))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.list.drop_last expects List", span)]),
+            },
+            "veyl.list.get" => match (args.first(), args.get(1)) {
+                (Some(StateValue::List(xs)), Some(StateValue::Int(i))) => {
+                    if *i >= 0 && (*i as usize) < xs.len() {
+                        Ok(opt_some(xs[*i as usize].clone()))
+                    } else {
+                        Ok(opt_none())
+                    }
+                }
+                _ => Err(vec![Diagnostic::error("veyl.list.get expects (List, Int)", span)]),
+            },
+            "veyl.list.set" => match (args.first(), args.get(1), args.get(2)) {
+                (Some(StateValue::List(xs)), Some(StateValue::Int(i)), Some(val)) => {
+                    let mut next = xs.clone();
+                    if *i >= 0 && (*i as usize) < next.len() {
+                        next[*i as usize] = val.clone();
+                    }
+                    Ok(StateValue::List(next))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.list.set expects (List, Int, val)", span)]),
+            },
+            "veyl.list.slice" => match (args.first(), args.get(1), args.get(2)) {
+                (Some(StateValue::List(xs)), Some(StateValue::Int(s)), Some(StateValue::Int(e))) => {
+                    let len = xs.len();
+                    let lo = (*s).max(0) as usize;
+                    let hi = (*e).max(0) as usize;
+                    let lo = lo.min(len);
+                    let hi = hi.min(len).max(lo);
+                    Ok(StateValue::List(xs[lo..hi].to_vec()))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.list.slice expects (List, Int, Int)", span)]),
+            },
+            "veyl.list.concat" => match (args.first(), args.get(1)) {
+                (Some(StateValue::List(a)), Some(StateValue::List(b))) => {
+                    let mut next = Vec::with_capacity(a.len() + b.len());
+                    next.extend(a.iter().cloned());
+                    next.extend(b.iter().cloned());
+                    Ok(StateValue::List(next))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.list.concat expects (List, List)", span)]),
+            },
+            "veyl.list.reverse" => match args.first() {
+                Some(StateValue::List(xs)) => {
+                    let mut next = xs.clone();
+                    next.reverse();
+                    Ok(StateValue::List(next))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.list.reverse expects List", span)]),
+            },
+            "veyl.list.sort_int" => match args.first() {
+                Some(StateValue::List(xs)) => {
+                    let mut ints: Vec<i64> = Vec::with_capacity(xs.len());
+                    for x in xs {
+                        match x {
+                            StateValue::Int(i) => ints.push(*i),
+                            _ => return Err(vec![Diagnostic::error("veyl.list.sort_int expects List<Int>", span)]),
+                        }
+                    }
+                    ints.sort();
+                    Ok(StateValue::List(ints.into_iter().map(StateValue::Int).collect()))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.list.sort_int expects List<Int>", span)]),
+            },
+            "veyl.list.sort_str" => match args.first() {
+                Some(StateValue::List(xs)) => {
+                    let mut strs: Vec<String> = Vec::with_capacity(xs.len());
+                    for x in xs {
+                        match x {
+                            StateValue::String(s) => strs.push(s.clone()),
+                            _ => return Err(vec![Diagnostic::error("veyl.list.sort_str expects List<String>", span)]),
+                        }
+                    }
+                    strs.sort();
+                    Ok(StateValue::List(strs.into_iter().map(StateValue::String).collect()))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.list.sort_str expects List<String>", span)]),
+            },
+            "veyl.list.dedup_int" => match args.first() {
+                Some(StateValue::List(xs)) => {
+                    let mut ints: Vec<i64> = Vec::with_capacity(xs.len());
+                    for x in xs {
+                        match x {
+                            StateValue::Int(i) => ints.push(*i),
+                            _ => return Err(vec![Diagnostic::error("veyl.list.dedup_int expects List<Int>", span)]),
+                        }
+                    }
+                    ints.sort();
+                    ints.dedup();
+                    Ok(StateValue::List(ints.into_iter().map(StateValue::Int).collect()))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.list.dedup_int expects List<Int>", span)]),
+            },
+            "veyl.list.contains" => match (args.first(), args.get(1)) {
+                (Some(StateValue::List(xs)), Some(item)) => {
+                    Ok(StateValue::Bool(xs.iter().any(|x| x == item)))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.list.contains expects (List, item)", span)]),
+            },
             _ => Err(vec![Diagnostic::error(
                 format!("Unknown intrinsic '{}'", name),
                 span,
