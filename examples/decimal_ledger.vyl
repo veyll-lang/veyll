@@ -1,0 +1,39 @@
+/// Veyll `examples/decimal_ledger.vyl` — Fixed-point temporal ledger with conservation invariants.
+
+use std::decimal
+use std::math::{clamp, PI}
+
+state TreasuryCents(t) : Int = 10000
+state EscrowCents(t) : Int = 0
+
+constraint NonNegativeTreasury {
+  forall t: TreasuryCents(t) >= 0
+}
+
+constraint TotalConserved {
+  forall t: TreasuryCents(t) + EscrowCents(t) == 10000
+}
+
+branch transfer_to_escrow(cents: Int) {
+  commit ~> TreasuryCents(t + 1) = TreasuryCents(t) - cents
+  commit ~> EscrowCents(t + 1) = EscrowCents(t) + cents
+  revert ~> TreasuryCents(t + 1) = TreasuryCents(t)
+  revert ~> EscrowCents(t + 1) = EscrowCents(t)
+}
+
+fn main() {
+  let bounded = clamp(2500, 0, 10000)
+  transfer_to_escrow(bounded)
+}
+
+test decimal_conservation_and_math {
+  let a0 = decimal_cents(10000)
+  let b0 = decimal_cents(0)
+  let amt = decimal_cents(2500)
+  let a1 = dec_sub(a0, amt)
+  let b1 = dec_add(b0, amt)
+
+  assert sum_conserved(a0, b0, a1, b1)
+  assert transfer_valid(a0, amt, a1)
+  assert PI > 3.14
+}

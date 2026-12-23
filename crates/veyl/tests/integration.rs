@@ -355,3 +355,74 @@ fn test_veyl_v05_traits_doc_lossless_fmt_and_vyltest() {
     let _ = std::fs::remove_file(&md_path);
     let _ = std::fs::remove_file(&html_path);
 }
+
+#[test]
+fn test_std_phase_s1_quality_gates() {
+    let root = repo_root();
+    let pid = std::process::id();
+
+    let s1_modules = [
+        "std/prelude.vyl",
+        "std/core.vyl",
+        "std/option.vyl",
+        "std/result.vyl",
+        "std/math.vyl",
+        "std/decimal.vyl",
+    ];
+    for rel in s1_modules {
+        let p = root.join(rel);
+        let check = Command::new(veyl_bin()).arg("check").arg(&p).output().unwrap();
+        assert!(
+            check.status.success(),
+            "veyl check {} failed: {}",
+            rel,
+            String::from_utf8_lossy(&check.stderr)
+        );
+
+        let doc_out_path = std::env::temp_dir().join(format!(
+            "veyll_s1_doc_{}_{}.md",
+            pid,
+            rel.replace('/', "_")
+        ));
+        let doc = Command::new(veyl_bin())
+            .args(["doc", "--format", "md", "-o"])
+            .arg(&doc_out_path)
+            .arg(&p)
+            .output()
+            .unwrap();
+        assert!(doc.status.success(), "veyl doc {} failed", rel);
+        let md = std::fs::read_to_string(&doc_out_path).unwrap();
+        assert!(!md.trim().is_empty(), "empty doc output for {}", rel);
+        let _ = std::fs::remove_file(&doc_out_path);
+    }
+
+    let s1_tests = [
+        "std/tests/core.vyltest",
+        "std/tests/option.vyltest",
+        "std/tests/result.vyltest",
+        "std/tests/math.vyltest",
+        "std/tests/interval.vyltest",
+        "std/tests/decimal.vyltest",
+        "examples/decimal_ledger.vyl",
+    ];
+    for rel in s1_tests {
+        let p = root.join(rel);
+        let t = Command::new(veyl_bin()).arg("test").arg(&p).output().unwrap();
+        assert!(
+            t.status.success(),
+            "veyl test {} failed: {}\n{}",
+            rel,
+            String::from_utf8_lossy(&t.stdout),
+            String::from_utf8_lossy(&t.stderr)
+        );
+    }
+
+    let ledger = root.join("examples/decimal_ledger.vyl");
+    let check_ex = Command::new(veyl_bin()).arg("check").arg(&ledger).output().unwrap();
+    assert!(check_ex.status.success());
+
+    let run1 = Command::new(veyl_bin()).arg("run").arg(&ledger).output().unwrap();
+    let run2 = Command::new(veyl_bin()).arg("run").arg(&ledger).output().unwrap();
+    assert!(run1.status.success());
+    assert_eq!(run1.stdout, run2.stdout, "decimal_ledger replay must be deterministic");
+}

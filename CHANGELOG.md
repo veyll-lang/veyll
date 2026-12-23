@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.10] — 2026-12-23
+
+Standard Library Phase S1 completion: quality gates, `examples/decimal_ledger.vyl`, `veyl doc` verification, and deterministic replay checks.
+
+### Added
+- **Examples (`examples/decimal_ledger.vyl`):**
+  - Added fixed-point temporal ledger example combining `std::decimal` conservation invariants with `std::math::{clamp, PI}`.
+- **Quality Gates (`crates/veyl/tests/integration.rs`):**
+  - Added `test_std_phase_s1_quality_gates` verifying `veyl check`, `veyl doc --format md`, all 6 `std/tests/*.vyltest` suites (`core`, `option`, `result`, `math`, `interval`, `decimal`), and byte-identical double-run replay on `examples/decimal_ledger.vyl`.
+- **Documentation (`std/PLAN.md`, `std/core.vyl`):**
+  - Marked Phase S1 as completed (`v0.5.1`–`v0.5.10`) in `std/PLAN.md` and updated `VEYLL_PATCH` to `10`.
+
+---
+
 ## [0.5.9] — 2026-12-23
 
 Standard Library Phase S1: deterministic `i128`-backed fixed-point `std::decimal` module.
