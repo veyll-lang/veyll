@@ -15,6 +15,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.2] — 2026-12-23
+
+Standard Library Phase S1: selective and grouped `use` imports (`use std::math::{clamp, Pi}`).
+
+### Added
+- **Selective & Grouped Imports (`veyl-syntax`, `veyl-hir`):**
+  - Added `items: Vec<(Ident, Option<Ident>)>` to `UseDecl` and parser support for `use path::{item1, item2 as alias,}` with optional trailing commas.
+  - Verified `module_loader` resolution and deduplication for grouped `std::*` and local module imports.
+
+---
+
 ## [0.5.1] — 2026-12-23
 
 Standard Library Phase S1 foundation: `@intrinsic("...")` compiler attribute and deterministic runtime dispatch.

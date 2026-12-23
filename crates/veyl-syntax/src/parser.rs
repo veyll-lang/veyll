@@ -137,11 +137,33 @@ impl Parser {
         let start_span = self.current_span();
         self.consume(Token::Use, "Expected 'use'")?;
         let mut path = vec![self.consume_ident("Expected module path")?];
+        let mut items = Vec::new();
         while matches!(self.current_token(), Token::ColonColon) {
             self.advance();
-            path.push(self.consume_ident("Expected identifier after '::'")?);
+            if matches!(self.current_token(), Token::LBrace) {
+                self.advance();
+                while !matches!(self.current_token(), Token::RBrace) && !self.is_at_end() {
+                    let item_name = self.consume_ident("Expected imported item name")?;
+                    let item_alias = if matches!(self.current_token(), Token::As) {
+                        self.advance();
+                        Some(self.consume_ident("Expected alias name after 'as'")?)
+                    } else {
+                        None
+                    };
+                    items.push((item_name, item_alias));
+                    if matches!(self.current_token(), Token::Comma) {
+                        self.advance();
+                    } else {
+                        break;
+                    }
+                }
+                self.consume(Token::RBrace, "Expected '}' after grouped use items")?;
+                break;
+            } else {
+                path.push(self.consume_ident("Expected identifier after '::'")?);
+            }
         }
-        let alias = if matches!(self.current_token(), Token::As) {
+        let alias = if items.is_empty() && matches!(self.current_token(), Token::As) {
             self.advance();
             Some(self.consume_ident("Expected alias name after 'as'")?)
         } else {
@@ -152,6 +174,7 @@ impl Parser {
         Ok(UseDecl {
             is_pub,
             path,
+            items,
             alias,
             span: start_span.merge(end_span),
         })
@@ -1475,5 +1498,25 @@ pub fn id<T>(x: T) : T
         assert_eq!(parsed.module.items.len(), 1);
         let formatted = format_vyl_lossless(src).unwrap();
         assert!(formatted.contains("@intrinsic(\"veyl.core.identity\")"));
+    }
+
+    #[test]
+    fn test_parse_grouped_use_imports() {
+        let src = r#"
+use std::math::{clamp, Pi as PI, square,}
+"#;
+        let parsed = parse_file(FileId::new(0), src);
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        match &parsed.module.items[0] {
+            crate::ast::Item::Use(u) => {
+                assert_eq!(u.path.len(), 2);
+                assert_eq!(u.items.len(), 3);
+                assert_eq!(u.items[0].0 .0, "clamp");
+                assert_eq!(u.items[1].0 .0, "Pi");
+                assert_eq!(u.items[1].1.as_ref().unwrap().0, "PI");
+                assert_eq!(u.items[2].0 .0, "square");
+            }
+            other => panic!("Expected Use item, got {:?}", other),
+        }
     }
 }

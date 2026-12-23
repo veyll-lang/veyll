@@ -38,11 +38,12 @@ pub struct ModDecl {
     pub span: Span,
 }
 
-/// Use import declaration: `use std::math` or `use std::math::clamp as c`
+/// Use import declaration: `use std::math`, `use std::math::{clamp, PI}`, or `use std::math::clamp as c`
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UseDecl {
     pub is_pub: bool,
     pub path: Vec<Ident>,
+    pub items: Vec<(Ident, Option<Ident>)>,
     pub alias: Option<Ident>,
     pub span: Span,
 }

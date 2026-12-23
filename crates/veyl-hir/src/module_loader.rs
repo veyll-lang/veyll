@@ -178,3 +178,35 @@ fn resolve_use_path(dir: &Path, entry_path: &Path, path: &[veyl_syntax::ast::Ide
     }
     resolve_local_mod(&cur, &path[path.len() - 1].0)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_grouped_std_use_import_loads_module() {
+        let temp_dir = std::env::temp_dir().join(format!("veyll_use_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        std::fs::create_dir_all(&temp_dir).unwrap();
+
+        let entry = temp_dir.join("main.vyl");
+        std::fs::write(
+            &entry,
+            "use std::math::{clamp, Pi}\n\ntest grouped {\n  assert clamp(12, 0, 10) == 10\n}\n",
+        )
+        .unwrap();
+
+        let std_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("std");
+        std::env::set_var("VEYLL_STD_PATH", &std_dir);
+
+        let (hir, _) = load_project_module(&entry).expect("grouped use should load std::math");
+        assert!(hir.functions.iter().any(|f| f.name == "clamp"));
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+}
