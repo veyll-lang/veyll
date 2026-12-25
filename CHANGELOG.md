@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.6.5] — 2026-12-25
+
+### Added
+- **`std::crypto`** (`crates/veyl-solver`, `std/crypto.vyl`, `std/tests/crypto.vyltest`): Pure-Rust FIPS 180-4 SHA-256 (`sha256`), keyed BLAKE3 MAC (`blake3_mac`, `verify_mac`), constant-time equality (`ct_eq`), and binding commitments (`commit_value`, `verify_commitment`).
+
+---
+
 ## [0.6.4] — 2026-12-25
 
 ### Added

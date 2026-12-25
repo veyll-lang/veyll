@@ -1,0 +1,28 @@
+/// Verification suite for `std::crypto` (`v0.6.5`)
+
+use std::crypto
+
+test crypto_sha256_nist_vectors {
+  assert sha256("") == "0xe3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  assert sha256("abc") == "0xba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+  assert sha256("abc").len() == 66
+}
+
+test crypto_blake3_mac_and_ct_eq {
+  let tag = blake3_mac("secret-key", "transfer:100")
+  assert tag.len() == 66
+  assert verify_mac("secret-key", "transfer:100", tag)
+  assert !verify_mac("wrong-key", "transfer:100", tag)
+  assert !verify_mac("secret-key", "transfer:101", tag)
+
+  assert ct_eq("abc", "abc")
+  assert !ct_eq("abc", "abd")
+  assert !ct_eq("abc", "abcd")
+}
+
+test crypto_commitments {
+  let c = commit_value("vote:yes", "nonce-42")
+  assert verify_commitment("vote:yes", "nonce-42", c)
+  assert !verify_commitment("vote:no", "nonce-42", c)
+  assert !verify_commitment("vote:yes", "nonce-43", c)
+}
