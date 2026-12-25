@@ -35,6 +35,8 @@ jobs:
       - run: cargo run --bin veyl -- check examples/traits_generics.vyl
       - run: cargo run --bin veyl -- test examples/traits_generics.vyl
       - run: cargo run --bin veyl -- test examples/ledger.vyltest
+      - run: cargo run --bin veyl -- test tests/conformance
+      - run: cargo run --bin veyl -- audit
       - run: cargo run --bin veyl -- bench --iterations=5 examples/vault.vyl
       - name: Verify cross-run determinism
         shell: bash

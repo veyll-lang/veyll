@@ -1,5 +1,6 @@
 //! veyl-diag — Structured compiler & constraint violation diagnostics.
 
+pub mod a11y;
 pub mod render;
 pub mod codespan;
 

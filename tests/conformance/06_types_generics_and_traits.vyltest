@@ -1,0 +1,48 @@
+use std::option
+use std::result
+
+pub struct Reading {
+  label: String,
+  value: Int,
+}
+
+pub enum Signal {
+  Idle,
+  Pulse(Int),
+  Alert(String),
+}
+
+pub trait Measurable {
+  fn measure(self) : Int
+}
+
+impl Measurable for Signal {
+  fn measure(self) : Int {
+    return match self {
+      Signal::Idle => 0,
+      Signal::Pulse(v) => v,
+      Signal::Alert(_) => -1,
+    }
+  }
+}
+
+fn identity_t<T>(x: T) : T {
+  return x
+}
+
+test structs_enums_generics_and_traits {
+  let p = Reading { label: "tick", value: 42 }
+  assert(p.label == "tick")
+  assert(p.value == 42)
+  assert(identity_t(99) == 99)
+
+  let s1 = Signal::Pulse(15)
+  let s2 = Signal::Idle
+  assert(s1.measure() == 15)
+  assert(s2.measure() == 0)
+
+  let opt = Option::Some(10)
+  assert(opt.is_some())
+  let res : Result<Int, String> = Result::Ok(7)
+  assert(res.is_ok())
+}

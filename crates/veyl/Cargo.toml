@@ -20,6 +20,5 @@ indoc = { workspace = true }
 toml = { workspace = true }
 walkdir = { workspace = true }
 once_cell = { workspace = true }
-
-[dev-dependencies]
 serde_json = { workspace = true }
+blake3 = { workspace = true }

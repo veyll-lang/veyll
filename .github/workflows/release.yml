@@ -1,0 +1,93 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  build-tier1:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            ext: ""
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-latest
+            ext: ""
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            ext: ""
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            ext: ""
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            ext: ".exe"
+          - target: aarch64-pc-windows-msvc
+            os: windows-latest
+            ext: ".exe"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build release binaries
+        run: cargo build --release --target ${{ matrix.target }} -p veyl -p veylc
+      - name: Package archive (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p dist/veyll-${{ github.ref_name }}-${{ matrix.target }}
+          cp target/${{ matrix.target }}/release/veyl dist/veyll-${{ github.ref_name }}-${{ matrix.target }}/
+          cp target/${{ matrix.target }}/release/veylc dist/veyll-${{ github.ref_name }}-${{ matrix.target }}/
+          cp -r std dist/veyll-${{ github.ref_name }}-${{ matrix.target }}/
+          tar -C dist -czf veyll-${{ github.ref_name }}-${{ matrix.target }}.tar.gz veyll-${{ github.ref_name }}-${{ matrix.target }}
+      - name: Package archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = "dist/veyll-${{ github.ref_name }}-${{ matrix.target }}"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/veyl.exe" $dir/
+          Copy-Item "target/${{ matrix.target }}/release/veylc.exe" $dir/
+          Copy-Item -Recurse "std" "$dir/std"
+          Compress-Archive -Path $dir -DestinationPath "veyll-${{ github.ref_name }}-${{ matrix.target }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: veyll-${{ matrix.target }}
+          path: |
+            veyll-*.tar.gz
+            veyll-*.zip
+
+  publish:
+    needs: build-tier1
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - uses: sigstore/cosign-installer@v3
+      - name: Generate checksums and sign
+        shell: bash
+        run: |
+          cd artifacts
+          sha256sum veyll-* > SHA256SUMS
+          cosign sign-blob --yes --output-signature SHA256SUMS.sig --output-certificate SHA256SUMS.pem SHA256SUMS
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/veyll-*
+            artifacts/SHA256SUMS
+            artifacts/SHA256SUMS.sig
+            artifacts/SHA256SUMS.pem
+          generate_release_notes: true

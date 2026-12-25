@@ -1,0 +1,31 @@
+use std::collections
+use std::iter
+
+fn compute_sum(n: Int) : Int {
+  let acc = 0
+  for i in 1..n {
+    let acc = acc + i
+  }
+  return acc
+}
+
+test loops_and_ranges {
+  assert(compute_sum(6) == 15)
+  assert(sum_range(1, 6) == 15)
+  let rng = range_list(1, 5)
+  assert(rng.len() == 4)
+}
+
+test closures_and_iter {
+  let xs = [1, 2, 3, 4]
+  let above_two = iter_count_where(xs, |x| x > 2)
+  assert(above_two == 2)
+}
+
+test collections_map {
+  let m : Map<String, Int> = map_empty()
+  let m = map_insert(m, "alpha", 10)
+  let m = map_insert(m, "beta", 20)
+  assert(map_len(m) == 2)
+  assert(map_get_or_int(m, "beta", 0) == 20)
+}

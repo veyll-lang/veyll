@@ -7,18 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased] — `0.8.0`
+## [Unreleased] — `1.0.0`
 
 ### Planned
-- CEGAR & richer SMT theories (arrays, bitvectors, algebraic data types, NRA), function contracts (`requires`/`ensures`/`modifies`)
-- Default libraries: `std::testing` temporal fuzzing, `std::decimal` & `std::physics` expansions
+- Frozen `.vyl` v1.0 language syntax, semantics, and `.vyltrace` wire format; SemVer stability & 18-month LTS; migration tooling from `0.x`
 
 ---
 
-## [Unreleased] — `0.9.0`
+## [0.9.0] — 2026-12-26
 
-### Planned
-- Formal semantics & mechanized soundness proofs (Lean 4 / Coq), conformance suite expansion, security & WCAG 2.1 AA CLI audits, signed tier-1 binaries & `veylup`
+### Added
+- **Formal Specification & Mechanized Proofs (`spec/`)**:
+  - Added [spec/VeyllSpec.md](spec/VeyllSpec.md) defining the concrete EBNF grammar, static typing rules, small-step temporal operational semantics, zero-cost reversibility ($t \to t - 1$), and cryptographic replay guarantees.
+  - Added self-contained Lean 4 ([spec/proofs/VeyllCore.lean](spec/proofs/VeyllCore.lean)) and Coq ([spec/proofs/VeyllCore.v](spec/proofs/VeyllCore.v)) mechanized proofs for reversibility (`step_backward_of_forward`), constraint-pruning soundness (`pruned_timeline_violates_constraint`), deterministic replay (`replay_deterministic`), and type preservation (`type_preservation`).
+- **Official Conformance Suite (`tests/conformance/`)**:
+  - Added `06_types_generics_and_traits.vyltest`, `07_loops_closures_and_collections.vyltest`, `08_temporal_reversibility_and_invariants.vyltest`, and `tests/conformance/MANIFEST.toml` mapping all 8 conformance suites to `VeyllSpec.md`.
+- **WCAG 2.1 AA Verifier & `veyl audit` CLI (`veyl-diag`, `veyl`)**:
+  - Added `veyl_diag::a11y` (`relative_luminance`, `contrast_ratio`, `run_wcag_audit`) verifying all Veyll semantic palette tokens, geometric markers (`●`, `▲`, `✕`), and `E001`–`E012` explain codes.
+  - Added `veyl audit [--json] [--a11y] [--security] [dir]` checking WCAG 2.1 AA compliance, absence of `HashMap`/`HashSet` and `unsafe` in non-test solver/runtime code, formal artifact completeness, and BLAKE3 integrity digests.
+  - Added `audits/SECURITY_AUDIT_0.9.md` and `audits/ACCESSIBILITY_AUDIT_0.9.md`.
+- **Release Pipeline & `veylup` Installers**:
+  - Added `.github/workflows/release.yml` for all 6 Tier-1 targets (`x86_64`/`aarch64` Linux, macOS, Windows) with `SHA256SUMS` and Sigstore Cosign signing.
+  - Added `scripts/veylup.sh` (Linux/macOS) and `scripts/veylup.ps1` (Windows) toolchain installers, and wired `veyl audit` + `veyl test tests/conformance` into `.github/workflows/ci.yml`.
 
 ---
 

@@ -960,3 +960,67 @@ fn test_v08_domain_stdlib_linalg_graph_encoding_csv_stats() {
     }
     let _ = std::fs::remove_dir_all(&tmp_doc);
 }
+
+#[test]
+fn test_v09_formal_spec_audit_conformance_and_release() {
+    let root = repo_root();
+
+    // 1. Formal spec, mechanized proofs, audit docs, and release artifacts exist and are non-empty
+    for rel in [
+        "spec/VeyllSpec.md",
+        "spec/proofs/VeyllCore.lean",
+        "spec/proofs/VeyllCore.v",
+        "tests/conformance/MANIFEST.toml",
+        "audits/SECURITY_AUDIT_0.9.md",
+        "audits/ACCESSIBILITY_AUDIT_0.9.md",
+        ".github/workflows/release.yml",
+        "scripts/veylup.sh",
+        "scripts/veylup.ps1",
+    ] {
+        let p = root.join(rel);
+        assert!(p.exists(), "missing required v0.9 artifact: {}", rel);
+        assert!(
+            std::fs::metadata(&p).unwrap().len() > 0,
+            "v0.9 artifact is empty: {}",
+            rel
+        );
+    }
+
+    // 2. `veyl audit` and `veyl audit --json` pass
+    let audit_human = Command::new(veyl_bin())
+        .arg("audit")
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert!(
+        audit_human.status.success(),
+        "veyl audit failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&audit_human.stdout),
+        String::from_utf8_lossy(&audit_human.stderr)
+    );
+
+    let audit_json = Command::new(veyl_bin())
+        .args(["audit", "--json"])
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert!(audit_json.status.success());
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&audit_json.stdout).expect("veyl audit --json must emit valid JSON");
+    assert_eq!(parsed["passed"], true);
+    assert_eq!(parsed["wcag"]["passed"], true);
+    assert_eq!(parsed["security"]["passed"], true);
+
+    // 3. All 8 official conformance suites pass
+    let conf = Command::new(veyl_bin())
+        .arg("test")
+        .arg(root.join("tests/conformance"))
+        .output()
+        .unwrap();
+    assert!(
+        conf.status.success(),
+        "conformance suite failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&conf.stdout),
+        String::from_utf8_lossy(&conf.stderr)
+    );
+}

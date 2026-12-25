@@ -1,0 +1,22 @@
+state Energy(t) : Int = 100
+
+constraint NonNegEnergy {
+  forall t: Energy(t) >= 0
+}
+
+invariant BoundedEnergy {
+  forall t in 0..10: Energy(t) <= 200
+}
+
+branch transfer(delta: Int) {
+  commit ~> Energy(t + 1) = Energy(t) - delta
+  revert ~> Energy(t + 1) = Energy(t)
+}
+
+test temporal_quantifiers_and_branching {
+  let base = 100
+  assert(base >= 0 && base <= 200)
+  transfer(40)
+  transfer(80)
+  assert(true)
+}

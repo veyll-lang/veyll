@@ -197,6 +197,21 @@ enum Commands {
         #[command(subcommand)]
         action: CacheAction,
     },
+    /// Run WCAG 2.1 AA accessibility and security/determinism audits
+    Audit {
+        /// Output audit report as JSON
+        #[arg(long)]
+        json: bool,
+        /// Run only the WCAG 2.1 AA accessibility audit
+        #[arg(long)]
+        a11y: bool,
+        /// Run only the security and determinism hygiene audit
+        #[arg(long)]
+        security: bool,
+        /// Workspace or project directory to inspect
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -288,6 +303,12 @@ fn main() -> Result<()> {
         } => cmd_debug(file, stream_json, break_tick),
         Commands::Lock { dir, check } => cmd_lock(dir, check),
         Commands::Cache { action } => cmd_cache(action),
+        Commands::Audit {
+            json,
+            a11y,
+            security,
+            dir,
+        } => cmd_audit(json, a11y, security, dir),
     }
 }
 
@@ -848,6 +869,154 @@ fn cmd_cache(action: CacheAction) -> Result<()> {
                 }
             );
         }
+    }
+    Ok(())
+}
+
+fn strip_cfg_test_section(src: &str) -> &str {
+    if let Some(idx) = src.find("#[cfg(test)]") {
+        &src[..idx]
+    } else {
+        src
+    }
+}
+
+fn cmd_audit(json: bool, a11y: bool, security: bool, dir: PathBuf) -> Result<()> {
+    let run_a11y = a11y || !security;
+    let run_security = security || !a11y;
+
+    let wcag = if run_a11y {
+        Some(veyl_diag::a11y::run_wcag_audit())
+    } else {
+        None
+    };
+
+    let mut sec_checks: Vec<serde_json::Value> = Vec::new();
+    let mut sec_passed = true;
+    let mut integrity_digest = String::new();
+
+    if run_security {
+        let mut non_det_hits = Vec::new();
+        let mut unsafe_hits = Vec::new();
+        for rel in ["crates/veyl-solver/src", "crates/veyl-runtime/src"] {
+            let scan_dir = dir.join(rel);
+            if scan_dir.exists() {
+                for entry in walkdir::WalkDir::new(&scan_dir).sort_by_file_name() {
+                    let entry = entry?;
+                    if entry.path().extension().and_then(|e| e.to_str()) == Some("rs") {
+                        let content = std::fs::read_to_string(entry.path())?;
+                        let prod = strip_cfg_test_section(&content);
+                        if prod.contains("std::collections::HashMap")
+                            || prod.contains("std::collections::HashSet")
+                        {
+                            non_det_hits.push(entry.path().display().to_string());
+                        }
+                        if prod.contains("unsafe {") {
+                            unsafe_hits.push(entry.path().display().to_string());
+                        }
+                    }
+                }
+            }
+        }
+        let det_ok = non_det_hits.is_empty();
+        let unsafe_ok = unsafe_hits.is_empty();
+        if !det_ok || !unsafe_ok {
+            sec_passed = false;
+        }
+        sec_checks.push(serde_json::json!({
+            "name": "deterministic_collections",
+            "passed": det_ok,
+            "violations": non_det_hits,
+        }));
+        sec_checks.push(serde_json::json!({
+            "name": "zero_unsafe_solver_runtime",
+            "passed": unsafe_ok,
+            "violations": unsafe_hits,
+        }));
+
+        let spec_files = [
+            "spec/VeyllSpec.md",
+            "spec/proofs/VeyllCore.lean",
+            "spec/proofs/VeyllCore.v",
+            "tests/conformance/MANIFEST.toml",
+        ];
+        let is_workspace = dir.join("spec").exists();
+        let mut missing_specs = Vec::new();
+        let mut hasher = blake3::Hasher::new();
+        if is_workspace {
+            for rel in spec_files {
+                let p = dir.join(rel);
+                if p.exists() {
+                    let bytes = std::fs::read(&p)?;
+                    hasher.update(rel.as_bytes());
+                    hasher.update(&bytes);
+                } else {
+                    missing_specs.push(rel.to_string());
+                }
+            }
+        }
+        let specs_ok = missing_specs.is_empty();
+        if !specs_ok {
+            sec_passed = false;
+        }
+        integrity_digest = format!("0x{}", hasher.finalize().to_hex());
+        sec_checks.push(serde_json::json!({
+            "name": "formal_spec_and_conformance_artifacts",
+            "passed": specs_ok,
+            "missing": missing_specs,
+        }));
+    }
+
+    let overall_passed = wcag.as_ref().map(|w| w.passed).unwrap_or(true) && sec_passed;
+
+    if json {
+        let out = serde_json::json!({
+            "version": VERSION,
+            "passed": overall_passed,
+            "wcag": wcag,
+            "security": {
+                "passed": sec_passed,
+                "checks": sec_checks,
+                "integrity_digest": integrity_digest,
+            }
+        });
+        println!("{}", serde_json::to_string_pretty(&out)?);
+    } else {
+        println!("\n  VEYLL {} · accessibility & security audit\n", VERSION);
+        if let Some(ref w) = wcag {
+            let marker = if w.passed {
+                StatusMarker::Satisfied.as_str()
+            } else {
+                StatusMarker::Violated.as_str()
+            };
+            println!(
+                "  ├─ {} WCAG 2.1 AA     {}/{} contrast pairs · markers distinct={} · explain codes={}",
+                marker,
+                w.contrast_checks.iter().filter(|c| c.passed).count(),
+                w.contrast_checks.len(),
+                w.markers_distinct,
+                w.explain_codes_complete
+            );
+        }
+        if run_security {
+            let marker = if sec_passed {
+                StatusMarker::Satisfied.as_str()
+            } else {
+                StatusMarker::Violated.as_str()
+            };
+            println!(
+                "  └─ {} Security/Determ {}/{} checks passed · digest {}",
+                marker,
+                sec_checks.iter().filter(|c| c["passed"] == true).count(),
+                sec_checks.len(),
+                &integrity_digest[..18.min(integrity_digest.len())]
+            );
+        }
+        println!();
+    }
+
+    if !overall_passed {
+        std::process::exit(1);
     }
     Ok(())
 }
