@@ -1,5 +1,8 @@
 //! Bytecode (.vylc) compiler and stack VM for Veyll.
 
+/// Frozen `.vylc` v1.0 bytecode format version.
+pub const VYLC_BYTECODE_VERSION: &str = "1.0.0";
+
 use serde::{Deserialize, Serialize};
 use veyl_hir::{HirBinaryOp, HirExpr, HirLiteral, HirUnaryOp};
 use veyl_mir::MirModule;
@@ -128,7 +131,7 @@ pub fn compile_to_bytecode(mir: &MirModule) -> BytecodeModule {
 
     BytecodeModule {
         magic: "VYL0".to_string(),
-        version: "0.4.0".to_string(),
+        version: VYLC_BYTECODE_VERSION.to_string(),
         states,
         elided_constraints,
         active_constraints,

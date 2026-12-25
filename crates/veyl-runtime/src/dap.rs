@@ -153,7 +153,7 @@ impl DebugSession {
             });
         }
         let trace = VylTrace {
-            schema_version: "0.3.0".to_string(),
+            schema_version: crate::trace_format::VYLTRACE_SCHEMA_VERSION.to_string(),
             source_file: source_file.to_string(),
             canonical_float_mode: "ieee754-canonical".to_string(),
             timelines: trace_tls,
@@ -509,7 +509,7 @@ mod tests {
         }
         let final_hash = ticks.last().unwrap().root_hash.clone();
         VylTrace {
-            schema_version: "0.3.0".to_string(),
+            schema_version: crate::trace_format::VYLTRACE_SCHEMA_VERSION.to_string(),
             source_file: "ledger.vyl".to_string(),
             canonical_float_mode: "ieee754-canonical".to_string(),
             timelines: vec![TraceTimeline {

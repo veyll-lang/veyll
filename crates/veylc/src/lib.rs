@@ -518,7 +518,7 @@ pub fn save_trace_file(path: &Path, out_path: &Path) -> Result<VylTrace, Vec<Dia
     }
 
     let trace = VylTrace {
-        schema_version: "0.3.0".to_string(),
+        schema_version: veyl_runtime::VYLTRACE_SCHEMA_VERSION.to_string(),
         source_file: path.display().to_string(),
         canonical_float_mode: "ieee754-canonical".to_string(),
         timelines,

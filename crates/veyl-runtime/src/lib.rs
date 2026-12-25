@@ -12,7 +12,7 @@ pub use dap::{Breakpoint, CmpOp, DebugSession, TraceStreamEvent};
 pub use hash::{canonical_f64_bits, compute_state_hash, hash_state_value};
 pub use merkle::{MerkleProof, MerkleTree};
 pub use store::{StateHash, StateStore, StateValue};
-pub use trace_format::VylTrace;
+pub use trace_format::{VylTrace, VYLTRACE_SCHEMA_VERSION};
 pub use vm::{BranchEvent, StepResult, Timeline, TimelineId, TimelineVM};
 
 #[cfg(test)]
@@ -93,7 +93,7 @@ mod tests {
 
         // .vyltrace round-trip & tamper detection
         let mut trace = VylTrace {
-            schema_version: "0.3.0".to_string(),
+            schema_version: VYLTRACE_SCHEMA_VERSION.to_string(),
             source_file: "test.vyl".to_string(),
             canonical_float_mode: "ieee754-canonical".to_string(),
             timelines: vec![trace_format::TraceTimeline {

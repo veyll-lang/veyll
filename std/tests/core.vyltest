@@ -1,8 +1,8 @@
 /// Verification suite for `std::core` (`v0.5.4`)
 
 test core_constants_and_identity {
-  assert VEYLL_MAJOR == 0
-  assert VEYLL_MINOR == 9
+  assert VEYLL_MAJOR == 1
+  assert VEYLL_MINOR == 0
   assert VEYLL_PATCH == 0
   assert INT_MAX > 0
   assert INT_MIN < 0

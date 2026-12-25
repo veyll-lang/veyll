@@ -7,10 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased] — `1.0.0`
+## [Unreleased] — `2.0.0`
 
 ### Planned
-- Frozen `.vyl` v1.0 language syntax, semantics, and `.vyltrace` wire format; SemVer stability & 18-month LTS; migration tooling from `0.x`
+- Distributed & causal time (`state X(node, t)`), continuous & hybrid-time semantics (`d/dt`), compositional assume-guarantee contracts, and `veyl-embed` C/Rust/Python/TS bindings
+
+---
+
+## [1.0.0] — 2026-12-26
+
+### Added
+- **Frozen Language & Wire Formats**:
+  - Froze [spec/VeyllSpec.md](spec/VeyllSpec.md) (`.vyl` v1.0.0) and added [spec/VylTraceSpec.md](spec/VylTraceSpec.md) freezing `.vyltrace` (`schema_version = "1.0.0"`) and `.vylc` (`magic = "VYL0"`, `version = "1.0.0"`).
+  - Added `VYLTRACE_SCHEMA_VERSION`, `VylTrace::validate_schema`, and `VylTrace::migrate_to_v1` in `veyl-runtime`, plus `VYLC_BYTECODE_VERSION` in `veyl-codegen`.
+- **Stability Guarantee & 18-Month LTS**:
+  - Added [STABILITY.md](STABILITY.md) establishing SemVer 2.0.0 guarantees, Tier-1 platform commitments, and an 18-month LTS window (`2026-12-26` to `2028-06-26`).
+- **Migration Tooling (`veyl migrate`) & Guide**:
+  - Added [MIGRATION_0X_TO_1_0.md](MIGRATION_0X_TO_1_0.md) and `veyl migrate [--check] [--json] [path]` upgrading `veyl.toml` (`edition = "2026"`), legacy `.vyltrace` bundles (`0.3`/`0.3.0` → `1.0.0`), and `#[no_prelude]` → `#![no_prelude]`.
+  - Updated `veyl new` to emit `edition = "2026"` in `veyl.toml`.
+- **Conformance Suite v1.0**:
+  - Added `tests/conformance/09_v1_stability_and_wire_format.vyltest` and updated `tests/conformance/MANIFEST.toml` to `1.0.0`.
 
 ---
 

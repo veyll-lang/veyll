@@ -1,7 +1,7 @@
-# Official Veyll Language & Stdlib Conformance Suite Manifest (v0.9.0)
+# Official Veyll Language & Stdlib Conformance Suite Manifest (v1.0.0)
 
 [suite]
-version = "0.9.0"
+version = "1.0.0"
 spec = "spec/VeyllSpec.md"
 
 [[tests]]
@@ -50,4 +50,10 @@ required = true
 id = "08_temporal_reversibility_and_invariants"
 file = "tests/conformance/08_temporal_reversibility_and_invariants.vyltest"
 spec_section = "3.2 Constraint Evaluation & Deterministic Pruning"
+required = true
+
+[[tests]]
+id = "09_v1_stability_and_wire_format"
+file = "tests/conformance/09_v1_stability_and_wire_format.vyltest"
+spec_section = "4. Cryptographic Replay Determinism & Wire Format"
 required = true

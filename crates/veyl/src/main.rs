@@ -212,6 +212,18 @@ enum Commands {
         #[arg(default_value = ".")]
         dir: PathBuf,
     },
+    /// Migrate 0.x projects, manifests, and .vyltrace bundles to Veyll 1.0
+    Migrate {
+        /// File or directory to migrate
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// Check whether migration is needed without modifying files
+        #[arg(long)]
+        check: bool,
+        /// Output migration summary as JSON
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -309,6 +321,7 @@ fn main() -> Result<()> {
             security,
             dir,
         } => cmd_audit(json, a11y, security, dir),
+        Commands::Migrate { path, check, json } => cmd_migrate(path, check, json),
     }
 }
 
@@ -317,14 +330,14 @@ fn cmd_new(name: String, dir: Option<PathBuf>) -> Result<()> {
     std::fs::create_dir_all(&project_dir)?;
 
     let veyl_toml = format!(
-        "[package]\nname = \"{}\"\nversion = \"0.1.0\"\ndescription = \"A Veyll temporal constraint program\"\n\n[dependencies]\n",
+        "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2026\"\ndescription = \"A Veyll temporal constraint program\"\n\n[dependencies]\n",
         name
     );
     std::fs::write(project_dir.join("veyl.toml"), veyl_toml)?;
 
     std::fs::create_dir_all(project_dir.join("src"))?;
     let main_vyl = indoc::indoc! {r#"
-        // Veyll v0.1 — Temporal Constraint Program
+        // Veyll 1.0 — Temporal Constraint Program
         // Beyond linear execution.
 
         state Balance(t) : Int = 1000
@@ -953,9 +966,12 @@ fn cmd_audit(json: bool, a11y: bool, security: bool, dir: PathBuf) -> Result<()>
 
         let spec_files = [
             "spec/VeyllSpec.md",
+            "spec/VylTraceSpec.md",
             "spec/proofs/VeyllCore.lean",
             "spec/proofs/VeyllCore.v",
             "tests/conformance/MANIFEST.toml",
+            "STABILITY.md",
+            "MIGRATION_0X_TO_1_0.md",
         ];
         let is_workspace = dir.join("spec").exists();
         let mut missing_specs = Vec::new();
@@ -1033,6 +1049,127 @@ fn cmd_audit(json: bool, a11y: bool, security: bool, dir: PathBuf) -> Result<()>
     }
 
     if !overall_passed {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+fn migrate_single_file(path: &Path, check_only: bool) -> Result<Option<String>> {
+    let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+
+    if file_name == "veyl.toml" {
+        let src = std::fs::read_to_string(path)?;
+        if src.contains("[package]") && !src.contains("edition =") && !src.contains("edition=") {
+            let updated = src.replacen("[package]\n", "[package]\nedition = \"2026\"\n", 1);
+            let updated = if updated == src {
+                src.replacen("[package]\r\n", "[package]\r\nedition = \"2026\"\r\n", 1)
+            } else {
+                updated
+            };
+            if updated != src {
+                if !check_only {
+                    std::fs::write(path, updated)?;
+                }
+                return Ok(Some(format!(
+                    "{}: added `edition = \"2026\"`",
+                    path.display()
+                )));
+            }
+        }
+    } else if ext == "vyltrace" {
+        let src = std::fs::read_to_string(path)?;
+        let mut trace = veyl_runtime::VylTrace::from_json(&src).map_err(anyhow::Error::msg)?;
+        trace.verify_integrity().map_err(anyhow::Error::msg)?;
+        if trace.migrate_to_v1() {
+            if !check_only {
+                let json = trace.to_json().map_err(anyhow::Error::msg)?;
+                std::fs::write(path, json)?;
+            }
+            return Ok(Some(format!(
+                "{}: upgraded .vyltrace schema to {}",
+                path.display(),
+                veyl_runtime::VYLTRACE_SCHEMA_VERSION
+            )));
+        }
+    } else if matches!(ext, "vyl" | "vyltest" | "vylspec") {
+        let src = std::fs::read_to_string(path)?;
+        if src.contains("#[no_prelude]") {
+            let updated = src.replace("#[no_prelude]", "#![no_prelude]");
+            if !check_only {
+                std::fs::write(path, updated)?;
+            }
+            return Ok(Some(format!(
+                "{}: updated `#[no_prelude]` -> `#![no_prelude]`",
+                path.display()
+            )));
+        }
+    }
+    Ok(None)
+}
+
+fn cmd_migrate(path: PathBuf, check: bool, json: bool) -> Result<()> {
+    let mut files_scanned = 0usize;
+    let mut migrated_files = Vec::new();
+
+    if path.is_file() {
+        files_scanned = 1;
+        if let Some(msg) = migrate_single_file(&path, check)? {
+            migrated_files.push(msg);
+        }
+    } else {
+        for entry in walkdir::WalkDir::new(&path)
+            .sort_by_file_name()
+            .into_iter()
+            .filter_entry(|e| {
+                let name = e.file_name().to_str().unwrap_or("");
+                name != "target" && name != ".git"
+            })
+        {
+            let entry = entry?;
+            if entry.file_type().is_file() {
+                files_scanned += 1;
+                if let Some(msg) = migrate_single_file(entry.path(), check)? {
+                    migrated_files.push(msg);
+                }
+            }
+        }
+    }
+
+    let pending_count = migrated_files.len();
+    if json {
+        let out = serde_json::json!({
+            "version": VERSION,
+            "check_only": check,
+            "files_scanned": files_scanned,
+            "migrated_files": migrated_files,
+            "pending_count": pending_count,
+        });
+        println!("{}", serde_json::to_string_pretty(&out)?);
+    } else {
+        println!(
+            "\n  VEYLL {} · 0.x -> 1.0 migration ({} files scanned)\n",
+            VERSION, files_scanned
+        );
+        if migrated_files.is_empty() {
+            println!(
+                "  {} Already 1.0-compliant (0 migrations needed)\n",
+                StatusMarker::Satisfied.as_str()
+            );
+        } else {
+            let marker = if check {
+                StatusMarker::Violated.as_str()
+            } else {
+                StatusMarker::Branched.as_str()
+            };
+            for item in &migrated_files {
+                println!("  ├─ {} {}", marker, item);
+            }
+            println!();
+        }
+    }
+
+    if check && pending_count > 0 {
         std::process::exit(1);
     }
     Ok(())

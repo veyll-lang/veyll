@@ -1150,3 +1150,80 @@ fn test_v09_formal_spec_audit_conformance_and_release() {
         String::from_utf8_lossy(&conf.stderr)
     );
 }
+
+#[test]
+fn test_v10_ga_wire_format_migrate_and_stability() {
+    let root = repo_root();
+    for rel in [
+        "spec/VylTraceSpec.md",
+        "STABILITY.md",
+        "MIGRATION_0X_TO_1_0.md",
+        "tests/conformance/09_v1_stability_and_wire_format.vyltest",
+    ] {
+        let p = root.join(rel);
+        assert!(p.exists(), "missing required v1.0 artifact: {}", rel);
+        assert!(std::fs::metadata(&p).unwrap().len() > 0);
+    }
+
+    let tmp = std::env::temp_dir().join("veyll_v10_migrate_integration");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+
+    // 1. Export .vyltrace from `veyl run` and verify frozen schema_version 1.0.0
+    let trace_path = tmp.join("ledger.vyltrace");
+    let run_out = Command::new(veyl_bin())
+        .args(["run", "--save-trace"])
+        .arg(&trace_path)
+        .arg(root.join("examples/ledger.vyl"))
+        .output()
+        .unwrap();
+    assert!(run_out.status.success());
+    let trace_json = std::fs::read_to_string(&trace_path).unwrap();
+    assert!(trace_json.contains("\"schema_version\": \"1.0.0\""));
+
+    let replay_ok = Command::new(veyl_bin())
+        .args(["replay", "--verify"])
+        .arg(&trace_path)
+        .output()
+        .unwrap();
+    assert!(replay_ok.status.success());
+
+    // 2. Test `veyl migrate --check` and `veyl migrate` on legacy 0.x manifest + trace
+    let legacy_dir = tmp.join("legacy_proj");
+    std::fs::create_dir_all(&legacy_dir).unwrap();
+    std::fs::write(
+        legacy_dir.join("veyl.toml"),
+        "[package]\nname = \"legacy\"\nversion = \"0.8.0\"\n",
+    )
+    .unwrap();
+    let legacy_trace = trace_json.replace(
+        "\"schema_version\": \"1.0.0\"",
+        "\"schema_version\": \"0.3.0\"",
+    );
+    std::fs::write(legacy_dir.join("old.vyltrace"), legacy_trace).unwrap();
+
+    let chk_before = Command::new(veyl_bin())
+        .args(["migrate", "--check"])
+        .arg(&legacy_dir)
+        .output()
+        .unwrap();
+    assert!(!chk_before.status.success());
+
+    let mig = Command::new(veyl_bin())
+        .args(["migrate", "--json"])
+        .arg(&legacy_dir)
+        .output()
+        .unwrap();
+    assert!(mig.status.success());
+    let mig_json: serde_json::Value = serde_json::from_slice(&mig.stdout).unwrap();
+    assert_eq!(mig_json["pending_count"], 2);
+
+    let chk_after = Command::new(veyl_bin())
+        .args(["migrate", "--check"])
+        .arg(&legacy_dir)
+        .output()
+        .unwrap();
+    assert!(chk_after.status.success());
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}

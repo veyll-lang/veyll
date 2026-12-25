@@ -1,6 +1,6 @@
-# Veyll Language Formal Specification (v0.9.0)
+# Veyll Language Formal Specification (v1.0.0)
 
-> **Status:** Pre-1.0 Formal Specification  
+> **Status:** Frozen — Veyll 1.0.0 General Availability  
 > **Tagline:** *Beyond linear execution.*
 
 This document defines the formal syntax, static type system, temporal operational semantics, and deterministic cryptographic replay guarantees of **Veyll** (`.vyl`).

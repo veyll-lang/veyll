@@ -1,9 +1,12 @@
-//! Portable `.vyltrace` replay bundle format (v0.3.0).
+//! Portable `.vyltrace` replay bundle format (v1.0.0).
 
 use crate::merkle::MerkleTree;
 use crate::store::StateValue;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+/// Frozen `.vyltrace` v1.0 wire format schema version.
+pub const VYLTRACE_SCHEMA_VERSION: &str = "1.0.0";
 
 /// Portable deterministic trace bundle (`.vyltrace`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,9 +67,32 @@ impl VylTrace {
         serde_json::from_str(s).map_err(|e| format!("Failed to parse .vyltrace: {}", e))
     }
 
+    /// Validate that `schema_version` is `1.0.0` or a supported `0.3` legacy schema.
+    pub fn validate_schema(&self) -> Result<(), String> {
+        match self.schema_version.as_str() {
+            VYLTRACE_SCHEMA_VERSION | "0.3.0" | "0.3" => Ok(()),
+            other => Err(format!(
+                "Unsupported .vyltrace schema_version '{}' (expected '{}')",
+                other, VYLTRACE_SCHEMA_VERSION
+            )),
+        }
+    }
+
+    /// Upgrade a legacy `0.3` / `0.3.0` `.vyltrace` bundle to `1.0.0` in place.
+    /// Returns `true` if `schema_version` was modified.
+    pub fn migrate_to_v1(&mut self) -> bool {
+        if matches!(self.schema_version.as_str(), "0.3.0" | "0.3") {
+            self.schema_version = VYLTRACE_SCHEMA_VERSION.to_string();
+            true
+        } else {
+            false
+        }
+    }
+
     /// Recompute the BLAKE3 Merkle root for every tick in every timeline and verify integrity.
     /// Returns the total number of verified ticks on success.
     pub fn verify_integrity(&self) -> Result<usize, String> {
+        self.validate_schema()?;
         let mut verified_ticks = 0usize;
         for tl in &self.timelines {
             for tick in &tl.ticks {
@@ -201,7 +227,7 @@ mod tests {
 
     #[test]
     fn test_vyltrace_diff_identical_and_diverging() {
-        let t1 = VylTrace {
+        let mut t1 = VylTrace {
             schema_version: "0.3".to_string(),
             source_file: "a.vyl".to_string(),
             canonical_float_mode: "ieee754-canonical".to_string(),
@@ -237,5 +263,12 @@ mod tests {
         assert_eq!(d.first_diverging_tick, Some(1));
         assert_eq!(d.left_hash, "0xbb");
         assert_eq!(d.right_hash, "0xcc");
+
+        assert!(t1.validate_schema().is_ok());
+        assert!(t1.migrate_to_v1());
+        assert_eq!(t1.schema_version, VYLTRACE_SCHEMA_VERSION);
+        assert!(!t1.migrate_to_v1());
+        t2.schema_version = "99.0.0".to_string();
+        assert!(t2.validate_schema().is_err());
     }
 }

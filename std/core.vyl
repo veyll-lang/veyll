@@ -2,9 +2,9 @@
 /// Veyll `std::core` — Foundational constants, ordering, bounds, and reversible primitives.
 
 /// Major version of the Veyll language specification.
-pub const VEYLL_MAJOR : Int = 0
+pub const VEYLL_MAJOR : Int = 1
 /// Minor version of the Veyll language specification.
-pub const VEYLL_MINOR : Int = 9
+pub const VEYLL_MINOR : Int = 0
 /// Patch version of the Veyll standard library.
 pub const VEYLL_PATCH : Int = 0
 
