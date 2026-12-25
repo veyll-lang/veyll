@@ -4,90 +4,207 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag label for dry-run packaging (e.g. v1.0.0)"
+        required: false
+        default: "v1.0.0-dryrun"
 
 permissions:
   contents: write
   id-token: write
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  build-tier1:
-    name: Build (${{ matrix.target }})
-    runs-on: ${{ matrix.os }}
+  # ── Stage 0: Preflight & Version Validation ──────────────────────────────
+  preflight:
+    name: Preflight & Tag Verification
+    runs-on: ubuntu-latest
+    outputs:
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve release tag & verify Cargo.toml version
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG="${{ github.ref_name }}"
+            EXPECTED="${TAG#v}"
+            ACTUAL="$(grep -m1 '^version = ' Cargo.toml | sed 's/version = "\(.*\)"/\1/')"
+            if [ "$ACTUAL" != "$EXPECTED" ]; then
+              echo "Tag $TAG does not match Cargo.toml workspace version $ACTUAL"
+              exit 1
+            fi
+          else
+            TAG="${{ inputs.version || 'v1.0.0-dryrun' }}"
+          fi
+          echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  # ── Stage 1: Parallel Verification & OS Builds (macOS skipped for now) ───
+  verify-gate:
+    name: Release Quality Gate
+    needs: [preflight]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo run --bin veyl -- test tests/conformance
+      - run: cargo run --bin veyl -- audit
+
+  build-linux:
+    name: Build Linux (${{ matrix.target }})
+    needs: [preflight]
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: x86_64-unknown-linux-gnu
-            os: ubuntu-latest
-            ext: ""
-          - target: aarch64-unknown-linux-gnu
-            os: ubuntu-latest
-            ext: ""
-          - target: x86_64-apple-darwin
-            os: macos-latest
-            ext: ""
-          - target: aarch64-apple-darwin
-            os: macos-latest
-            ext: ""
-          - target: x86_64-pc-windows-msvc
-            os: windows-latest
-            ext: ".exe"
-          - target: aarch64-pc-windows-msvc
-            os: windows-latest
-            ext: ".exe"
+        target:
+          - x86_64-unknown-linux-gnu
+          - aarch64-unknown-linux-gnu
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Install aarch64 cross-linker
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
       - name: Build release binaries
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
         run: cargo build --release --target ${{ matrix.target }} -p veyl -p veylc
-      - name: Package archive (Unix)
-        if: runner.os != 'Windows'
+      - name: Package archive
         shell: bash
         run: |
-          mkdir -p dist/veyll-${{ github.ref_name }}-${{ matrix.target }}
-          cp target/${{ matrix.target }}/release/veyl dist/veyll-${{ github.ref_name }}-${{ matrix.target }}/
-          cp target/${{ matrix.target }}/release/veylc dist/veyll-${{ github.ref_name }}-${{ matrix.target }}/
-          cp -r std dist/veyll-${{ github.ref_name }}-${{ matrix.target }}/
-          tar -C dist -czf veyll-${{ github.ref_name }}-${{ matrix.target }}.tar.gz veyll-${{ github.ref_name }}-${{ matrix.target }}
-      - name: Package archive (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $dir = "dist/veyll-${{ github.ref_name }}-${{ matrix.target }}"
-          New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/veyl.exe" $dir/
-          Copy-Item "target/${{ matrix.target }}/release/veylc.exe" $dir/
-          Copy-Item -Recurse "std" "$dir/std"
-          Compress-Archive -Path $dir -DestinationPath "veyll-${{ github.ref_name }}-${{ matrix.target }}.zip"
+          TAG="${{ needs.preflight.outputs.release_tag }}"
+          DIR="dist/veyll-${TAG}-${{ matrix.target }}"
+          mkdir -p "$DIR"
+          cp "target/${{ matrix.target }}/release/veyl" "$DIR/"
+          cp "target/${{ matrix.target }}/release/veylc" "$DIR/"
+          cp -r std "$DIR/"
+          cp STABILITY.md "$DIR/"
+          tar -C dist -czf "veyll-${TAG}-${{ matrix.target }}.tar.gz" "veyll-${TAG}-${{ matrix.target }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: veyll-${{ matrix.target }}
-          path: |
-            veyll-*.tar.gz
-            veyll-*.zip
+          name: archive-linux-${{ matrix.target }}
+          path: veyll-*.tar.gz
 
-  publish:
-    needs: build-tier1
+  build-windows:
+    name: Build Windows (x86_64-pc-windows-msvc)
+    needs: [preflight]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release binaries
+        run: cargo build --release --target x86_64-pc-windows-msvc -p veyl -p veylc
+      - name: Package archive
+        shell: pwsh
+        run: |
+          $tag = "${{ needs.preflight.outputs.release_tag }}"
+          $dir = "dist/veyll-$tag-x86_64-pc-windows-msvc"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Copy-Item "target/x86_64-pc-windows-msvc/release/veyl.exe" "$dir/"
+          Copy-Item "target/x86_64-pc-windows-msvc/release/veylc.exe" "$dir/"
+          Copy-Item -Recurse "std" "$dir/std"
+          Copy-Item "STABILITY.md" "$dir/"
+          Compress-Archive -Path $dir -DestinationPath "veyll-$tag-x86_64-pc-windows-msvc.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-windows-x86_64-pc-windows-msvc
+          path: veyll-*.zip
+
+  # ── Stage 2: Parallel Packaged Binary Smoke Tests ────────────────────────
+  smoke-test-linux:
+    name: Smoke Test (Linux x86_64)
+    needs: [preflight, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: archive-linux-x86_64-unknown-linux-gnu
+          path: dist
+      - name: Verify packaged Linux binary
+        shell: bash
+        run: |
+          TAG="${{ needs.preflight.outputs.release_tag }}"
+          tar -xzf "dist/veyll-${TAG}-x86_64-unknown-linux-gnu.tar.gz" -C dist
+          BIN="dist/veyll-${TAG}-x86_64-unknown-linux-gnu/veyl"
+          "$BIN" --version
+          "$BIN" check --timeline=all examples/ledger.vyl
+          "$BIN" run examples/ledger.vyl
+
+  smoke-test-windows:
+    name: Smoke Test (Windows x86_64)
+    needs: [preflight, build-windows]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: archive-windows-x86_64-pc-windows-msvc
+          path: dist
+      - name: Verify packaged Windows binary
+        shell: pwsh
+        run: |
+          $tag = "${{ needs.preflight.outputs.release_tag }}"
+          Expand-Archive -Path "dist/veyll-$tag-x86_64-pc-windows-msvc.zip" -DestinationPath dist -Force
+          $bin = "dist/veyll-$tag-x86_64-pc-windows-msvc/veyl.exe"
+          & $bin --version
+          & $bin check --timeline=all examples/ledger.vyl
+          & $bin run examples/ledger.vyl
+
+  # ── Stage 3: Checksums & Sigstore Signing ────────────────────────────────
+  checksums-and-sign:
+    name: Checksums & Sigstore Cosign
+    needs: [verify-gate, smoke-test-linux, smoke-test-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: archive-*
           path: artifacts
           merge-multiple: true
       - uses: sigstore/cosign-installer@v3
-      - name: Generate checksums and sign
+      - name: Generate SHA256SUMS & sign
         shell: bash
         run: |
           cd artifacts
           sha256sum veyll-* > SHA256SUMS
           cosign sign-blob --yes --output-signature SHA256SUMS.sig --output-certificate SHA256SUMS.pem SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-release-bundle
+          path: artifacts/*
+
+  # ── Stage 4: Publish GitHub Release (tags only) ──────────────────────────
+  publish-release:
+    name: Publish GitHub Release
+    needs: [preflight, checksums-and-sign]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-release-bundle
+          path: release-assets
       - uses: softprops/action-gh-release@v2
         with:
-          files: |
-            artifacts/veyll-*
-            artifacts/SHA256SUMS
-            artifacts/SHA256SUMS.sig
-            artifacts/SHA256SUMS.pem
+          files: release-assets/*
           generate_release_notes: true
