@@ -1699,6 +1699,49 @@ impl<'a> Solver<'a> {
                 }
                 _ => Err(vec![Diagnostic::error("veyl.fmt.int_to_hex expects Int", span)]),
             },
+            "veyl.hash.blake3" => match args.first() {
+                Some(StateValue::String(s)) => {
+                    let h = blake3::hash(s.as_bytes());
+                    Ok(StateValue::String(format!("0x{}", hex::encode(h.as_bytes()))))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.hash.blake3 expects String", span)]),
+            },
+            "veyl.hash.blake3_short" => match args.first() {
+                Some(StateValue::String(s)) => {
+                    let h = blake3::hash(s.as_bytes());
+                    let b = h.as_bytes();
+                    Ok(StateValue::String(format!(
+                        "0x{}..{}",
+                        hex::encode(&b[..2]),
+                        hex::encode(&b[30..])
+                    )))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.hash.blake3_short expects String", span)]),
+            },
+            "veyl.hash.hash_state" => match args.first() {
+                Some(v) => {
+                    let h = veyl_runtime::hash::hash_state_value(v);
+                    Ok(StateValue::String(format!("0x{}", hex::encode(h))))
+                }
+                None => Err(vec![Diagnostic::error("veyl.hash.hash_state expects 1 argument", span)]),
+            },
+            "veyl.hash.canonical_float_bits" => {
+                let f = expect_f(0)?;
+                Ok(StateValue::Int(veyl_runtime::hash::canonical_f64_bits(f) as i64))
+            }
+            "veyl.hash.hash_pair" => match (args.first(), args.get(1)) {
+                (Some(StateValue::String(a)), Some(StateValue::String(b))) => {
+                    let mut hasher = blake3::Hasher::new();
+                    hasher.update(&[0x01]);
+                    hasher.update(&(a.len() as u64).to_le_bytes());
+                    hasher.update(a.as_bytes());
+                    hasher.update(&(b.len() as u64).to_le_bytes());
+                    hasher.update(b.as_bytes());
+                    let h = hasher.finalize();
+                    Ok(StateValue::String(format!("0x{}", hex::encode(h.as_bytes()))))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.hash.hash_pair expects (String, String)", span)]),
+            },
             _ => Err(vec![Diagnostic::error(
                 format!("Unknown intrinsic '{}'", name),
                 span,

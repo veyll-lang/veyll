@@ -1,0 +1,38 @@
+/// Verification suite for `std::hash` (`v0.5.24`)
+
+use std::hash
+
+test hash_blake3_and_canonical_floats {
+  assert HASH_ALGO == "BLAKE3"
+  assert CANONICAL_FLOAT_MODE == "ieee754-canonical"
+
+  let h1 = blake3_str("veyll-temporal")
+  let h2 = blake3_str("veyll-temporal")
+  let h3 = blake3_str("other")
+  assert h1 == h2
+  assert h1 != h3
+  assert h1.len() == 66
+
+  let hs = blake3_short("veyll-temporal")
+  assert hs.len() == 12
+
+  // -0.0 and +0.0 normalize to identical canonical IEEE-754 bits
+  assert canonical_float_bits(0.0) == canonical_float_bits(-0.0)
+  assert hash_state(0.0) == hash_state(-0.0)
+  assert hash_state([1, 2, 3]) == hash_state([1, 2, 3])
+  assert hash_state([1, 2, 3]) != hash_state([1, 2, 4])
+}
+
+test hash_merkle_root_and_step {
+  let root1 = merkle_root(["tx1", "tx2", "tx3"])
+  let root2 = merkle_root(["tx1", "tx2", "tx3"])
+  let root3 = merkle_root(["tx1", "tx2", "tx4"])
+  assert root1 == root2
+  assert root1 != root3
+
+  let l = blake3_str("a")
+  let r = blake3_str("b")
+  let parent = hash_pair(l, r)
+  assert verify_merkle_step(l, r, parent)
+  assert !verify_merkle_step(r, l, parent)
+}

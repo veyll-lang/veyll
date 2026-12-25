@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.24] — 2026-12-23
+
+Cryptographic BLAKE3 hashing, canonical float bits, and Merkle root verification in `std::hash`.
+
+### Added
+- **Hash Intrinsics (`veyl-solver`):**
+  - Implemented `veyl.hash.{blake3,blake3_short,hash_state,canonical_float_bits,hash_pair}`.
+- **`std::hash` (`std/hash.vyl`):**
+  - Added `blake3_str`, `blake3_short`, `hash_state<T>`, `canonical_float_bits`, `hash_pair`, `merkle_root`, and `verify_merkle_step`.
+- **Tests (`std/tests/hash.vyltest`):**
+  - Added verification suite covering BLAKE3 determinism, `-0.0`/`+0.0` canonical float normalization, `hash_state`, and Merkle trees.
+
+---
+
 ## [0.5.23] — 2026-12-23
 
 Temporal logic and trajectory invariant combinators in `std::temporal`.

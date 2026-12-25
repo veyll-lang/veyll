@@ -1,5 +1,58 @@
 #![no_prelude]
-// Veyll std::hash — Deterministic hashing & float canonicalization metadata
+/// Veyll `std::hash` — Cryptographic BLAKE3 hashing, canonical float bits, Merkle trees, and seeded PRNG.
 
+/// Default cryptographic hash algorithm identifier.
 pub const HASH_ALGO : String = "BLAKE3"
+/// IEEE-754 float canonicalization mode (`+0.0`/`-0.0` unified, canonical quiet `NaN`).
 pub const CANONICAL_FLOAT_MODE : String = "ieee754-canonical"
+
+/// Compute the full `0x`-prefixed 256-bit BLAKE3 digest of `s`.
+@intrinsic("veyl.hash.blake3")
+pub fn blake3_str(s: String) : String
+
+/// Compute the compact `0xaaaa..bbbb` BLAKE3 digest of `s`.
+@intrinsic("veyl.hash.blake3_short")
+pub fn blake3_short(s: String) : String
+
+/// Compute the deterministic BLAKE3 hash of any Veyll value `val`.
+@intrinsic("veyl.hash.hash_state")
+pub fn hash_state<T>(val: T) : String
+
+/// Return the canonical IEEE-754 64-bit representation of `f` (`-0.0` == `+0.0`).
+@intrinsic("veyl.hash.canonical_float_bits")
+pub fn canonical_float_bits(f: Float) : Int
+
+/// Domain-separated BLAKE3 internal node hash `H(0x01 || left || right)`.
+@intrinsic("veyl.hash.hash_pair")
+pub fn hash_pair(left: String, right: String) : String
+
+/// Compute a deterministic binary Merkle root over `leaves` (`blake3_str("")` if empty).
+pub fn merkle_root(leaves: List<String>) : String {
+  let n = leaves.len()
+  if n == 0 {
+    return blake3_str("")
+  } else {
+    let level : List<String> = []
+    for i in 0..n {
+      let level = push(level, blake3_str(leaves[i]))
+    }
+    while level.len() > 1 {
+      let cur_len = level.len()
+      let next_level : List<String> = []
+      let idx = 0
+      while idx < cur_len {
+        let left = level[idx]
+        let right = if idx + 1 < cur_len { level[idx + 1] } else { left }
+        let next_level = push(next_level, hash_pair(left, right))
+        let idx = idx + 2
+      }
+      let level = next_level
+    }
+    return level[0]
+  }
+}
+
+/// Verify a single Merkle parent node `hash_pair(left, right) == expected_parent`.
+pub fn verify_merkle_step(left: String, right: String, expected_parent: String) : Bool {
+  return hash_pair(left, right) == expected_parent
+}
