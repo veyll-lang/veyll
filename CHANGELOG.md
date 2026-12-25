@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.6.3] — 2026-12-25
+
+### Added
+- **`std::physics`** (`std/physics.vyl`, `std/tests/physics.vyltest`): 2D/3D Cartesian vector algebra (`Vec2`, `Vec3` with dot, cross, norm, distance) and mechanical conservation helpers (`kinetic_energy`, `potential_energy_gravity`, `harmonic_energy`, `energy_conserved`, `momentum_1d`).
+
+---
+
 ## [0.6.2] — 2026-12-25
 
 ### Added

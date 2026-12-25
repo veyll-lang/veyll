@@ -1,0 +1,41 @@
+/// Verification suite for `std::physics` (`v0.6.3`)
+
+use std::physics
+use std::testing
+
+test physics_vec2_algebra {
+  let a = vec2(3.0, 4.0)
+  let b = vec2(1.0, 2.0)
+  assert assert_approx(a.norm(), 5.0, 0.0001)
+  assert assert_approx(a.dot(b), 11.0, 0.0001)
+  let sum = a.add(b)
+  assert assert_approx(sum.x, 4.0, 0.0001)
+  assert assert_approx(sum.y, 6.0, 0.0001)
+  let diff = a.sub(b)
+  assert assert_approx(diff.x, 2.0, 0.0001)
+  assert assert_approx(diff.y, 2.0, 0.0001)
+  assert assert_approx(a.distance(vec2_zero()), 5.0, 0.0001)
+}
+
+test physics_vec3_algebra {
+  let i = vec3(1.0, 0.0, 0.0)
+  let j = vec3(0.0, 1.0, 0.0)
+  let k = i.cross(j)
+  assert assert_approx(k.x, 0.0, 0.0001)
+  assert assert_approx(k.y, 0.0, 0.0001)
+  assert assert_approx(k.z, 1.0, 0.0001)
+  assert assert_approx(i.dot(j), 0.0, 0.0001)
+  assert assert_approx(vec3(2.0, 3.0, 6.0).norm(), 7.0, 0.0001)
+}
+
+test physics_energy_and_momentum {
+  let ke = kinetic_energy(2.0, 3.0)
+  assert assert_approx(ke, 9.0, 0.0001)
+  let pe = potential_energy_gravity(2.0, 9.81, 5.0)
+  assert assert_approx(pe, 98.1, 0.0001)
+  let he = harmonic_energy(4.0, 2.0, 1.0, 0.0)
+  assert assert_approx(he, 2.0, 0.0001)
+  assert energy_conserved(he, 2.0005, 0.001)
+  assert !energy_conserved(he, 2.5, 0.001)
+  assert assert_approx(momentum_1d(2.0, -4.0), -8.0, 0.0001)
+}
