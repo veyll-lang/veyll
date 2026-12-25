@@ -1,0 +1,70 @@
+use std::math
+use std::stats
+
+test stats_mean_variance_stddev_min_max {
+  let xs = [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]
+  assert(abs_float(stats_sum(xs) - 40.0) < 0.000001)
+
+  let ok_mean = match stats_mean(xs) {
+    Result::Ok(m) => abs_float(m - 5.0) < 0.000001,
+    Result::Err(_) => false,
+  }
+  assert(ok_mean)
+
+  let ok_var = match stats_variance(xs) {
+    Result::Ok(v) => abs_float(v - 4.0) < 0.000001,
+    Result::Err(_) => false,
+  }
+  assert(ok_var)
+
+  let ok_sd = match stats_stddev(xs) {
+    Result::Ok(s) => abs_float(s - 2.0) < 0.000001,
+    Result::Err(_) => false,
+  }
+  assert(ok_sd)
+
+  let ok_min = match stats_min(xs) {
+    Result::Ok(v) => abs_float(v - 2.0) < 0.000001,
+    Result::Err(_) => false,
+  }
+  assert(ok_min)
+
+  let ok_max = match stats_max(xs) {
+    Result::Ok(v) => abs_float(v - 9.0) < 0.000001,
+    Result::Err(_) => false,
+  }
+  assert(ok_max)
+
+  let empty : List<Float> = []
+  assert(stats_mean(empty).is_err())
+}
+
+test stats_median_dot_and_covariance {
+  let odd = [9.0, 1.0, 5.0]
+  let ok_odd = match stats_median(odd) {
+    Result::Ok(m) => abs_float(m - 5.0) < 0.000001,
+    Result::Err(_) => false,
+  }
+  assert(ok_odd)
+
+  let even = [10.0, 2.0, 4.0, 8.0]
+  let ok_even = match stats_median(even) {
+    Result::Ok(m) => abs_float(m - 6.0) < 0.000001,
+    Result::Err(_) => false,
+  }
+  assert(ok_even)
+
+  let xs = [1.0, 2.0, 3.0]
+  let ys = [2.0, 4.0, 6.0]
+  let ok_dot = match stats_dot(xs, ys) {
+    Result::Ok(d) => abs_float(d - 28.0) < 0.000001,
+    Result::Err(_) => false,
+  }
+  assert(ok_dot)
+
+  let ok_cov = match stats_covariance(xs, ys) {
+    Result::Ok(c) => abs_float(c - 1.3333333333) < 0.0001,
+    Result::Err(_) => false,
+  }
+  assert(ok_cov)
+}

@@ -1,0 +1,142 @@
+#![no_prelude]
+/// Veyll `std::stats` — Deterministic descriptive statistics for `List<Float>` datasets.
+
+use std::collections
+use std::math
+
+/// Return the sum of all elements in `xs`.
+pub fn stats_sum(xs: List<Float>) : Float {
+  let acc = 0.0
+  let n = xs.len()
+  for i in 0..n {
+    let acc = acc + xs[i]
+  }
+  return acc
+}
+
+/// Return the arithmetic mean of `xs` (`Err` if empty).
+pub fn stats_mean(xs: List<Float>) : Result<Float, String> {
+  let n = xs.len()
+  if n == 0 {
+    return Result::Err("Cannot compute mean of empty list")
+  }
+  return Result::Ok(stats_sum(xs) / int_to_float(n))
+}
+
+/// Return the population variance of `xs` (`Err` if empty).
+pub fn stats_variance(xs: List<Float>) : Result<Float, String> {
+  let n = xs.len()
+  if n == 0 {
+    return Result::Err("Cannot compute variance of empty list")
+  }
+  let mean = stats_sum(xs) / int_to_float(n)
+  let acc = 0.0
+  for i in 0..n {
+    let d = xs[i] - mean
+    let acc = acc + d * d
+  }
+  return Result::Ok(acc / int_to_float(n))
+}
+
+/// Return the population standard deviation of `xs` (`Err` if empty).
+pub fn stats_stddev(xs: List<Float>) : Result<Float, String> {
+  return match stats_variance(xs) {
+    Result::Ok(v) => Result::Ok(sqrt_f(v)),
+    Result::Err(e) => Result::Err(e),
+  }
+}
+
+/// Return the minimum element of `xs` (`Err` if empty).
+pub fn stats_min(xs: List<Float>) : Result<Float, String> {
+  let n = xs.len()
+  if n == 0 {
+    return Result::Err("Cannot compute min of empty list")
+  }
+  let m = xs[0]
+  for i in 1..n {
+    if xs[i] < m {
+      let m = xs[i]
+    }
+  }
+  return Result::Ok(m)
+}
+
+/// Return the maximum element of `xs` (`Err` if empty).
+pub fn stats_max(xs: List<Float>) : Result<Float, String> {
+  let n = xs.len()
+  if n == 0 {
+    return Result::Err("Cannot compute max of empty list")
+  }
+  let m = xs[0]
+  for i in 1..n {
+    if xs[i] > m {
+      let m = xs[i]
+    }
+  }
+  return Result::Ok(m)
+}
+
+fn sort_floats(xs: List<Float>) : List<Float> {
+  let out : List<Float> = []
+  let n = xs.len()
+  for i in 0..n {
+    let val = xs[i]
+    let m = out.len()
+    let inserted = false
+    let next : List<Float> = []
+    for j in 0..m {
+      if !inserted && val < out[j] {
+        let next = list_push(next, val)
+        let inserted = true
+      }
+      let next = list_push(next, out[j])
+    }
+    if !inserted {
+      let next = list_push(next, val)
+    }
+    let out = next
+  }
+  return out
+}
+
+/// Return the median of `xs` (`Err` if empty).
+pub fn stats_median(xs: List<Float>) : Result<Float, String> {
+  let n = xs.len()
+  if n == 0 {
+    return Result::Err("Cannot compute median of empty list")
+  }
+  let sorted = sort_floats(xs)
+  let mid = n / 2
+  if n % 2 == 1 {
+    return Result::Ok(sorted[mid])
+  }
+  return Result::Ok((sorted[mid - 1] + sorted[mid]) / 2.0)
+}
+
+/// Return the dot product of equal-length lists `xs` and `ys` (`Err` on length mismatch).
+pub fn stats_dot(xs: List<Float>, ys: List<Float>) : Result<Float, String> {
+  let n = xs.len()
+  if n != ys.len() {
+    return Result::Err("Lists must have equal length for dot product")
+  }
+  let acc = 0.0
+  for i in 0..n {
+    let acc = acc + xs[i] * ys[i]
+  }
+  return Result::Ok(acc)
+}
+
+/// Return the population covariance of `xs` and `ys` (`Err` if empty or length mismatch).
+pub fn stats_covariance(xs: List<Float>, ys: List<Float>) : Result<Float, String> {
+  let n = xs.len()
+  if n == 0 || n != ys.len() {
+    return Result::Err("Lists must be non-empty and equal length for covariance")
+  }
+  let mx = stats_sum(xs) / int_to_float(n)
+  let my = stats_sum(ys) / int_to_float(n)
+  let acc = 0.0
+  for i in 0..n {
+    let acc = acc + (xs[i] - mx) * (ys[i] - my)
+  }
+  return Result::Ok(acc / int_to_float(n))
+}

@@ -22,6 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.8.5] — 2026-12-26
+
+### Added
+- **`std::stats` (`std/stats.vyl`)**: Added deterministic descriptive statistics (`stats_sum`, `stats_mean`, `stats_variance`, `stats_stddev`, `stats_min`, `stats_max`, `stats_median`, `stats_dot`, `stats_covariance`) and unit tests in `std/tests/stats.vyltest`.
+
+---
+
 ## [0.8.4] — 2026-12-26
 
 ### Added
