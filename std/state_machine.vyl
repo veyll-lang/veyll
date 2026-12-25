@@ -1,0 +1,98 @@
+#![no_prelude]
+/// Veyll `std::state_machine` — Declarative, reversible finite state machines (`Fsm`).
+
+use std::collections
+
+/// A deterministic transition rule `(from_state, event) -> to_state`.
+pub struct TransitionRule {
+  from_state: String,
+  event: String,
+  to_state: String,
+}
+
+/// A reversible finite state machine with an immutable state history stack.
+pub struct Fsm {
+  current: String,
+  history: List<String>,
+  rules: List<TransitionRule>,
+}
+
+/// Construct a `TransitionRule`.
+pub fn rule_new(from_state: String, event: String, to_state: String) : TransitionRule {
+  return TransitionRule { from_state: from_state, event: event, to_state: to_state }
+}
+
+/// Construct a new `Fsm` starting in `initial` with `rules`.
+pub fn fsm_new(initial: String, rules: List<TransitionRule>) : Fsm {
+  return Fsm { current: initial, history: [], rules: rules }
+}
+
+/// Return the current state name of `m`.
+pub fn fsm_state(m: Fsm) : String {
+  return m.current
+}
+
+/// Return the number of recorded prior states in `m.history`.
+pub fn fsm_history_len(m: Fsm) : Int {
+  return m.history.len()
+}
+
+/// Return `true` if `event` has a matching transition rule from `m.current`.
+pub fn fsm_can_step(m: Fsm, event: String) : Bool {
+  let n = m.rules.len()
+  let found = false
+  for i in 0..n {
+    let r = m.rules[i]
+    if r.from_state == m.current && r.event == event {
+      let found = true
+    }
+  }
+  return found
+}
+
+/// Apply `event` to `m`, recording `m.current` in `history` or returning `Result::Err`.
+pub fn fsm_step(m: Fsm, event: String) : Result<Fsm, String> {
+  let n = m.rules.len()
+  let matched = false
+  let target = ""
+  for i in 0..n {
+    if !matched {
+      let r = m.rules[i]
+      if r.from_state == m.current && r.event == event {
+        let matched = true
+        let target = r.to_state
+      }
+    }
+  }
+  if matched {
+    let next_history = list_push(m.history, m.current)
+    return Result::Ok(Fsm { current: target, history: next_history, rules: m.rules })
+  } else {
+    return Result::Err("invalid transition: " + m.current + " on " + event)
+  }
+}
+
+/// Step backward (`t -> t - 1`) to the previous state, or `Option::None` if at `t = 0`.
+pub fn fsm_rollback(m: Fsm) : Option<Fsm> {
+  return match list_pop(m.history) {
+    Option::Some(prev) => Option::Some(Fsm {
+      current: prev,
+      history: list_drop_last(m.history),
+      rules: m.rules,
+    }),
+    Option::None => Option::None,
+  }
+}
+
+/// Return `true` if no transition rule can fire from `m.current`.
+pub fn fsm_is_deadlocked(m: Fsm) : Bool {
+  let n = m.rules.len()
+  let has_outgoing = false
+  for i in 0..n {
+    let r = m.rules[i]
+    if r.from_state == m.current {
+      let has_outgoing = true
+    }
+  }
+  return !has_outgoing
+}

@@ -1,0 +1,46 @@
+/// Verification suite for `std::state_machine` (`v0.5.26`)
+
+use std::state_machine
+
+test fsm_transitions_rollback_and_deadlock {
+  let rules = [
+    rule_new("Init", "prepare", "Prepared"),
+    rule_new("Prepared", "commit", "Committed"),
+    rule_new("Prepared", "abort", "Aborted")
+  ]
+  let m0 = fsm_new("Init", rules)
+  assert fsm_state(m0) == "Init"
+  assert fsm_history_len(m0) == 0
+  assert fsm_can_step(m0, "prepare")
+  assert !fsm_can_step(m0, "commit")
+  assert !fsm_is_deadlocked(m0)
+  assert fsm_rollback(m0).is_none()
+
+  // Invalid event returns Result::Err
+  assert fsm_step(m0, "commit").is_err()
+
+  // Valid step Init -> Prepared -> Committed
+  let m1 = match fsm_step(m0, "prepare") {
+    Result::Ok(m) => m,
+    Result::Err(_) => m0,
+  }
+  assert fsm_state(m1) == "Prepared"
+  assert fsm_history_len(m1) == 1
+
+  let m2 = match fsm_step(m1, "commit") {
+    Result::Ok(m) => m,
+    Result::Err(_) => m1,
+  }
+  assert fsm_state(m2) == "Committed"
+  assert fsm_history_len(m2) == 2
+  assert fsm_is_deadlocked(m2)
+
+  // Reversible rollback Committed -> Prepared
+  let m_back = match fsm_rollback(m2) {
+    Option::Some(m) => m,
+    Option::None => m2,
+  }
+  assert fsm_state(m_back) == "Prepared"
+  assert fsm_history_len(m_back) == 1
+  assert !fsm_is_deadlocked(m_back)
+}

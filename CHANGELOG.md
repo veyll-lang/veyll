@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.26] — 2026-12-23
+
+Reversible finite state machines in `std::state_machine`.
+
+### Added
+- **`std::state_machine` (`std/state_machine.vyl`):**
+  - Added `TransitionRule`, `Fsm`, `rule_new`, `fsm_new`, `fsm_state`, `fsm_can_step`, `fsm_step`, `fsm_rollback`, `fsm_is_deadlocked`, and `fsm_history_len`.
+- **Tests (`std/tests/state_machine.vyltest`):**
+  - Added verification suite covering valid transitions, invalid event rejection, reversible rollback, and deadlock detection.
+
+---
+
 ## [0.5.25] — 2026-12-23
 
 Explicit-seed deterministic `SplitMix64` PRNG in `std::hash`.
