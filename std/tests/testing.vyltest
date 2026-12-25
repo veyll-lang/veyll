@@ -1,0 +1,31 @@
+/// Verification suite for `std::testing` (`v0.6.1`)
+
+use std::testing
+
+test testing_basic_assertions {
+  assert assert_eq(42, 42)
+  assert assert_eq("veyll", "veyll")
+  assert assert_ne(10, 20)
+  assert assert_approx(3.14159, 3.14160, 0.001)
+  assert assert_between(5, 1, 10)
+  assert assert_between(1, 1, 10)
+  assert assert_between(10, 1, 10)
+}
+
+test testing_option_and_result_assertions {
+  let s : Option<Int> = Option::Some(99)
+  let n : Option<Int> = Option::None
+  assert assert_some(s)
+  assert assert_none(n)
+
+  let ok_r : Result<Int, String> = Result::Ok(7)
+  let err_r : Result<Int, String> = Result::Err("bad")
+  assert assert_ok(ok_r)
+  assert assert_err(err_r)
+}
+
+test testing_hash_eq_and_conserved {
+  assert assert_hash_eq(0.0, -0.0)
+  assert assert_hash_eq([1, 2, 3], [1, 2, 3])
+  assert assert_conserved(100.0, 100.0001, 0.001)
+}

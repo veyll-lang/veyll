@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.6.1] — 2026-12-25
+
+### Added
+- **`std::testing`** (`std/testing.vyl`, `std/tests/testing.vyltest`): Assertion and verification helpers including `assert_eq<T>`, `assert_ne<T>`, `assert_approx`, `assert_between`, `assert_some<T>`, `assert_none<T>`, `assert_ok<T, E>`, `assert_err<T, E>`, `assert_hash_eq<T>`, and `assert_conserved`.
+
+---
+
 ## [0.6.0] — 2026-12-25
 
 Compiler integration protocols (`veyl-lsp`, DAP/trace streaming, `veyl.toml`/`veyl.lock` resolver) and deterministic `std::io`, `std::json`, and `std::sync` standard libraries.

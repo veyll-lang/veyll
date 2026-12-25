@@ -1,0 +1,83 @@
+#![no_prelude]
+/// Veyll `std::testing` — Deterministic assertions, hash-equality checks, and temporal conservation helpers.
+
+use std::core
+use std::hash
+
+/// Assert that two values are equal (`a == b`).
+pub fn assert_eq<T>(a: T, b: T) : Bool {
+  assert a == b
+  return true
+}
+
+/// Assert that two values are not equal (`a != b`).
+pub fn assert_ne<T>(a: T, b: T) : Bool {
+  assert a != b
+  return true
+}
+
+/// Assert that two floating-point values are within `tol` of each other.
+pub fn assert_approx(a: Float, b: Float, tol: Float) : Bool {
+  let diff = if a >= b { a - b } else { b - a }
+  assert diff <= tol
+  return true
+}
+
+/// Assert that an integer `val` lies within `[lo, hi]` inclusive.
+pub fn assert_between(val: Int, lo: Int, hi: Int) : Bool {
+  assert val >= lo && val <= hi
+  return true
+}
+
+/// Assert that an `Option<T>` is `Option::Some(_)`.
+pub fn assert_some<T>(opt: Option<T>) : Bool {
+  let ok = match opt {
+    Option::Some(_) => true,
+    Option::None => false,
+  }
+  assert ok
+  return true
+}
+
+/// Assert that an `Option<T>` is `Option::None`.
+pub fn assert_none<T>(opt: Option<T>) : Bool {
+  let is_n = match opt {
+    Option::Some(_) => false,
+    Option::None => true,
+  }
+  assert is_n
+  return true
+}
+
+/// Assert that a `Result<T, E>` is `Result::Ok(_)`.
+pub fn assert_ok<T, E>(res: Result<T, E>) : Bool {
+  let ok = match res {
+    Result::Ok(_) => true,
+    Result::Err(_) => false,
+  }
+  assert ok
+  return true
+}
+
+/// Assert that a `Result<T, E>` is `Result::Err(_)`.
+pub fn assert_err<T, E>(res: Result<T, E>) : Bool {
+  let is_e = match res {
+    Result::Ok(_) => false,
+    Result::Err(_) => true,
+  }
+  assert is_e
+  return true
+}
+
+/// Assert that two values produce identical canonical BLAKE3 state hashes.
+pub fn assert_hash_eq<T>(a: T, b: T) : Bool {
+  assert hash_state(a) == hash_state(b)
+  return true
+}
+
+/// Assert that a scalar quantity is conserved between `before` and `after` within `tol`.
+pub fn assert_conserved(before: Float, after: Float, tol: Float) : Bool {
+  let diff = if before >= after { before - after } else { after - before }
+  assert diff <= tol
+  return true
+}
