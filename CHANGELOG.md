@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.6.2] — 2026-12-25
+
+### Added
+- **`std::testing` Property Testing** (`std/testing.vyl`, `std/tests/testing.vyltest`): Seeded deterministic generators (`gen_int_list`), deterministic shrinking (`shrink_int`), and property runners (`PropResult`, `check_prop_int`, `check_prop_pair_int`).
+
+---
+
 ## [0.6.1] — 2026-12-25
 
 ### Added

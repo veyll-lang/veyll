@@ -29,3 +29,27 @@ test testing_hash_eq_and_conserved {
   assert assert_hash_eq([1, 2, 3], [1, 2, 3])
   assert assert_conserved(100.0, 100.0001, 0.001)
 }
+
+test testing_property_generators_and_shrinking {
+  let xs1 = gen_int_list(1337, 8, 10, 50)
+  let xs2 = gen_int_list(1337, 8, 10, 50)
+  assert xs1.len() == 8
+  assert xs1 == xs2
+
+  let shrinks = shrink_int(10)
+  assert shrinks.len() >= 2
+  assert shrinks[0] == 0
+
+  let res_ok = check_prop_int(42, 25, 0, 100, |x| x + 0 == x)
+  assert res_ok.passed
+  assert res_ok.cases_run == 25
+
+  let res_fail = check_prop_int(7, 50, 0, 100, |x| x < 10)
+  assert !res_fail.passed
+  assert res_fail.counterexample >= 10
+  assert res_fail.shrunk_counterexample == 10
+
+  let pair_ok = check_prop_pair_int(99, 20, -50, 50, |a, b| a + b == b + a)
+  assert pair_ok.passed
+  assert pair_ok.cases_run == 20
+}

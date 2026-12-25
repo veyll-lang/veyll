@@ -3,6 +3,7 @@
 
 use std::core
 use std::hash
+use std::collections
 
 /// Assert that two values are equal (`a == b`).
 pub fn assert_eq<T>(a: T, b: T) : Bool {
@@ -80,4 +81,131 @@ pub fn assert_conserved(before: Float, after: Float, tol: Float) : Bool {
   let diff = if before >= after { before - after } else { after - before }
   assert diff <= tol
   return true
+}
+
+// ── Seeded Property-Based Generators & Deterministic Shrinking ────────────
+
+/// Result of a deterministic seeded property check.
+pub struct PropResult {
+  passed: Bool,
+  cases_run: Int,
+  seed: Int,
+  counterexample: Int,
+  shrunk_counterexample: Int,
+}
+
+/// Generate a deterministic list of `len` integers in `[lo, hi)` from `seed`.
+pub fn gen_int_list(seed: Int, len: Int, lo: Int, hi: Int) : List<Int> {
+  let rng = rng_from_seed(seed)
+  let out : List<Int> = []
+  for i in 0..len {
+    let step = rng_next_range(rng, lo, hi)
+    let rng = step[0]
+    let out = list_push(out, step[1])
+  }
+  return out
+}
+
+/// Produce deterministic shrink candidates moving `n` toward `0`.
+pub fn shrink_int(n: Int) : List<Int> {
+  if n == 0 {
+    let empty : List<Int> = []
+    return empty
+  } else {
+    let cands : List<Int> = [0]
+    let half = n / 2
+    if half != 0 && half != n {
+      let cands = list_push(cands, half)
+    }
+    let step_zero = if n > 0 { n - 1 } else { n + 1 }
+    if step_zero != 0 && step_zero != half && step_zero != n {
+      let cands = list_push(cands, step_zero)
+    }
+    return cands
+  }
+}
+
+fn shrink_failing_int(start: Int, prop: Fn) : Int {
+  let cur = start
+  let improved = true
+  for round in 0..32 {
+    if improved {
+      let cands = shrink_int(cur)
+      let n = cands.len()
+      let found_smaller = false
+      for idx in 0..n {
+        if !found_smaller {
+          let cand = cands[idx]
+          if !prop(cand) {
+            let cur = cand
+            let found_smaller = true
+          }
+        }
+      }
+      if !found_smaller {
+        let improved = false
+      }
+    }
+  }
+  return cur
+}
+
+/// Check a single-integer property `prop(x) -> Bool` over `cases` deterministic samples in `[lo, hi)`.
+pub fn check_prop_int(seed: Int, cases: Int, lo: Int, hi: Int, prop: Fn) : PropResult {
+  let rng = rng_from_seed(seed)
+  let passed = true
+  let cases_run = 0
+  let counterexample = 0
+  let shrunk = 0
+  for i in 0..cases {
+    if passed {
+      let step = rng_next_range(rng, lo, hi)
+      let rng = step[0]
+      let x = step[1]
+      let cases_run = cases_run + 1
+      if !prop(x) {
+        let passed = false
+        let counterexample = x
+        let shrunk = shrink_failing_int(x, prop)
+      }
+    }
+  }
+  return PropResult {
+    passed: passed,
+    cases_run: cases_run,
+    seed: seed,
+    counterexample: counterexample,
+    shrunk_counterexample: shrunk,
+  }
+}
+
+/// Check a two-integer property `prop(a, b) -> Bool` over `cases` deterministic samples in `[lo, hi)`.
+pub fn check_prop_pair_int(seed: Int, cases: Int, lo: Int, hi: Int, prop: Fn) : PropResult {
+  let rng = rng_from_seed(seed)
+  let passed = true
+  let cases_run = 0
+  let counterexample = 0
+  let shrunk = 0
+  for i in 0..cases {
+    if passed {
+      let s1 = rng_next_range(rng, lo, hi)
+      let s2 = rng_next_range(s1[0], lo, hi)
+      let rng = s2[0]
+      let a = s1[1]
+      let b = s2[1]
+      let cases_run = cases_run + 1
+      if !prop(a, b) {
+        let passed = false
+        let counterexample = a
+        let shrunk = a
+      }
+    }
+  }
+  return PropResult {
+    passed: passed,
+    cases_run: cases_run,
+    seed: seed,
+    counterexample: counterexample,
+    shrunk_counterexample: shrunk,
+  }
 }
