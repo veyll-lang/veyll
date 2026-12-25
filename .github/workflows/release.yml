@@ -200,11 +200,59 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: signed-release-bundle
           path: release-assets
+      - name: Generate release notes from CHANGELOG.md
+        shell: bash
+        run: |
+          TAG="${{ needs.preflight.outputs.release_tag }}"
+          VER="${TAG#v}"
+          {
+            echo "# Veyll ${TAG}"
+            echo ""
+            awk -v ver="$VER" '
+              $0 ~ "^## \\[" ver "\\]" { in_sec=1; next }
+              in_sec && /^---$/ { exit }
+              in_sec && /^## \[/ { exit }
+              in_sec { print }
+            ' CHANGELOG.md
+            echo ""
+            echo "## Installation"
+            echo ""
+            echo "**Linux / macOS (\`veylup\`):**"
+            echo "\`\`\`sh"
+            echo "curl -fsSL https://raw.githubusercontent.com/veyll-lang/veyll/${TAG}/scripts/veylup.sh | sh -s -- --version ${TAG}"
+            echo "\`\`\`"
+            echo ""
+            echo "**Windows PowerShell (\`veylup\`):**"
+            echo "\`\`\`powershell"
+            echo "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/veyll-lang/veyll/${TAG}/scripts/veylup.ps1))) -Version ${TAG}"
+            echo "\`\`\`"
+            echo ""
+            echo "## Checksums & Sigstore Verification"
+            echo ""
+            echo "\`\`\`text"
+            cat release-assets/SHA256SUMS
+            echo "\`\`\`"
+            echo ""
+            echo "Verify signature with Cosign:"
+            echo "\`\`\`sh"
+            echo "cosign verify-blob --signature SHA256SUMS.sig --certificate SHA256SUMS.pem --certificate-identity-regexp 'https://github.com/veyll-lang/veyll/.*' --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' SHA256SUMS"
+            echo "\`\`\`"
+            echo ""
+            echo "## Documentation"
+            echo "- [Language Specification](https://github.com/veyll-lang/veyll/blob/${TAG}/spec/VeyllSpec.md)"
+            echo "- [\`.vyltrace\` Wire Format](https://github.com/veyll-lang/veyll/blob/${TAG}/spec/VylTraceSpec.md)"
+            echo "- [Stability & LTS Policy](https://github.com/veyll-lang/veyll/blob/${TAG}/STABILITY.md)"
+            echo "- [0.x to 1.0 Migration Guide](https://github.com/veyll-lang/veyll/blob/${TAG}/MIGRATION_0X_TO_1_0.md)"
+          } > RELEASE_NOTES.md
       - uses: softprops/action-gh-release@v2
         with:
+          name: "Veyll ${{ needs.preflight.outputs.release_tag }}"
+          body_path: RELEASE_NOTES.md
           files: release-assets/*
           generate_release_notes: true
+          prerelease: ${{ contains(needs.preflight.outputs.release_tag, '-') }}
