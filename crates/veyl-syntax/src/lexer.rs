@@ -334,7 +334,15 @@ impl Lexer {
         let mut value = String::new();
         let mut is_float = false;
 
-        while !self.is_at_end() && (self.current_char().is_ascii_digit() || self.current_char() == '.') {
+        while !self.is_at_end()
+            && (self.current_char().is_ascii_digit()
+                || self.current_char() == '.'
+                || self.current_char() == '_')
+        {
+            if self.current_char() == '_' {
+                self.advance();
+                continue;
+            }
             if self.current_char() == '.' {
                 // Stop before range operator `..`
                 if self.peek_char() == '.' || is_float { break; }

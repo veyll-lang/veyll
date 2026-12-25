@@ -1227,7 +1227,18 @@ impl Parser {
             let arm_start = self.current_span();
             let pattern = self.parse_pattern()?;
             self.consume(Token::FatArrow, "Expected '=>'")?;
-            let body = self.parse_expr()?;
+            let body = if matches!(self.current_token(), Token::LBrace) {
+                self.advance(); // consume '{'
+                let then_block = self.parse_block()?;
+                self.consume(Token::RBrace, "Expected '}'")?;
+                Expr::If {
+                    cond: Box::new(Expr::Literal(Literal::Bool(true))),
+                    then_block,
+                    else_block: None,
+                }
+            } else {
+                self.parse_expr()?
+            };
             if matches!(self.current_token(), Token::Comma) {
                 self.advance();
             }
@@ -1667,5 +1678,26 @@ fn withdraw(amount: Int) : Int
             }
             other => panic!("Expected Function, got {:?}", other),
         }
+    }
+
+    #[test]
+    fn test_lex_numeric_underscores_and_match_block_arm() {
+        let src = r#"
+fn compute(x: Int) : Int {
+    let big: Int = 1_000_000
+    let pi_approx: Float = 3.14_159
+    let res = match x {
+        1 => {
+            let y = big + 1
+            y
+        },
+        _ => 0,
+    }
+    return res
+}
+"#;
+        let parsed = parse_file(FileId::new(0), src);
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        assert_eq!(parsed.module.items.len(), 1);
     }
 }

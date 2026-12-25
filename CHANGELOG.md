@@ -22,6 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.8.1] — 2026-12-26
+
+### Added
+- **Numeric Literal Underscores (`veyl-syntax`)**: `scan_number` now accepts `_` visual separators inside integer and floating-point literals (e.g., `1_000_000`, `3.14_159`) without altering numeric values.
+- **Block Bodies in `match` Arms (`veyl-syntax`, `veyl-solver`)**: `match` arms now support multi-statement `{ ... }` block bodies alongside single-expression arms (`Pattern => { ... }`).
+
+---
+
 ## [0.8.0] — 2026-12-26
 
 CEGAR verification, richer SMT theories (arrays, bitvectors, ADTs, NRA), static and runtime function contracts (`requires`/`ensures`/`modifies`), and domain `std/` enhancements.

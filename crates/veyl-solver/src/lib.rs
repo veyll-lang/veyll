@@ -2911,4 +2911,39 @@ branch deposit(x: Int) {
         assert_eq!(cegar_res.len(), 1);
         assert!(matches!(cegar_res[0].status, cegar::CegarStatus::Proved { .. }));
     }
+
+    #[test]
+    fn test_solver_v081_match_block_arms_and_underscores() {
+        let src = r#"
+fn compute(x: Int) : Int {
+  let big = 1_000_000
+  let scale = 2.5_0
+  let res = match x {
+    1 => {
+      let y = big + 42
+      y
+    },
+    _ => {
+      let z = 10_000
+      z
+    },
+  }
+  if scale > 2.0 {
+    return res
+  }
+  return 0
+}
+
+test match_block_and_underscores {
+  assert(compute(1) == 1_000_042)
+  assert(compute(2) == 10_000)
+}
+"#;
+        let p = parse_file(FileId::new(0), src);
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        let h = lower_module(p.module).unwrap();
+        let outcomes = run_module_tests(&h).unwrap();
+        assert_eq!(outcomes.len(), 1);
+        assert!(outcomes[0].passed, "{:?}", outcomes[0].error);
+    }
 }
