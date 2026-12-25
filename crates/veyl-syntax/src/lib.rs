@@ -206,4 +206,30 @@ test method_syntax {
         assert_eq!(formatted1, formatted2, "formatter must be idempotent");
         assert!(formatted1.contains("/// A reversible ledger entry."));
     }
+
+    #[test]
+    fn test_parser_fuzz_never_panics() {
+        const FRAGMENTS: &[&str] = &[
+            "state ", "constraint ", "invariant ", "branch ", "fn ", "struct ", "enum ",
+            "trait ", "impl ", "match ", "if ", "else ", "for ", "while ", "return ",
+            "requires ", "ensures ", "modifies ", "forall ", "exists ", "t + 1", "~>",
+            "{", "}", "(", ")", "[", "]", "=>", "::", ":", ",", ";", "1_000", "3.14_15",
+            "\"unterminated", "/* comment", "// line\n", "x", "Balance", "Result::Ok(1)",
+        ];
+        let mut seed: u64 = 0x5645_594c_4c5f_3038;
+        for case_idx in 0..200 {
+            let mut src = String::new();
+            let len = 4 + (case_idx % 24);
+            for _ in 0..len {
+                seed = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+                let mut z = seed;
+                z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+                z ^= z >> 31;
+                src.push_str(FRAGMENTS[(z as usize) % FRAGMENTS.len()]);
+                src.push(' ');
+            }
+            let _ = parse_file(FileId::new(0), &src);
+        }
+    }
 }

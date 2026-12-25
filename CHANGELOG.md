@@ -22,6 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.8.7] — 2026-12-26
+
+### Added
+- **Parser Fuzz Hardening (`veyl-syntax`)**: Added `test_parser_fuzz_never_panics` exercising 200 deterministic mutated/malformed token and character streams through `parse_file` with zero panics.
+- **Conformance Suite Expansion (`tests/conformance/`)**: Added `04_contracts_and_smt.vyltest` (contracts, numeric underscores, block `match` arms) and `05_domain_stdlib.vyltest` (cross-module domain stdlib verification).
+
+---
+
 ## [0.8.6] — 2026-12-26
 
 ### Added

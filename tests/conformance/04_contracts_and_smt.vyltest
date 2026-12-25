@@ -1,0 +1,34 @@
+state Vault(t) : Int = 1_000
+
+constraint VaultNonNeg {
+  forall t: Vault(t) >= 0
+}
+
+fn guarded_withdraw(balance: Int, amt: Int) : Int
+  requires amt > 0
+  requires balance >= amt
+  ensures result >= 0
+{
+  return balance - amt
+}
+
+fn classify_tier(amount: Int) : String {
+  return match amount {
+    0 => {
+      let label = "zero"
+      label
+    },
+    1_000 => {
+      let label = "exact_vault"
+      label
+    },
+    _ => "other",
+  }
+}
+
+test contracts_underscores_and_match_blocks {
+  assert(guarded_withdraw(1_000, 250) == 750)
+  assert(classify_tier(0) == "zero")
+  assert(classify_tier(1_000) == "exact_vault")
+  assert(classify_tier(42) == "other")
+}

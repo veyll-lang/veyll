@@ -1,0 +1,44 @@
+use std::csv
+use std::encoding
+use std::graph
+use std::linalg
+use std::math
+use std::physics
+use std::stats
+
+test domain_stdlib_interop {
+  // Linear algebra: solve 2x + y = 5, x - y = 1 => (2.0, 1.0)
+  let ok_sol = match mat2_solve(mat2(2.0, 1.0, 1.0, -1.0), vec2(5.0, 1.0)) {
+    Result::Ok(v) => abs_float(v.x - 2.0) < 0.000001 && abs_float(v.y - 1.0) < 0.000001,
+    Result::Err(_) => false,
+  }
+  assert(ok_sol)
+
+  // Graph topological sort
+  let g = graph_add_edge(graph_add_edge(graph_new(), "ingest", "normalize"), "normalize", "report")
+  let ok_topo = match graph_topo_sort(g) {
+    Result::Ok(order) => order.len() == 3 && order[0] == "ingest" && order[2] == "report",
+    Result::Err(_) => false,
+  }
+  assert(ok_topo)
+
+  // Encoding + CSV roundtrip
+  let encoded = base64_encode("veyll,v0.8")
+  let ok_dec = match base64_decode(encoded) {
+    Result::Ok(s) => s == "veyll,v0.8",
+    Result::Err(_) => false,
+  }
+  assert(ok_dec)
+  assert(hex_encode("ab") == "6162")
+  let csv_line = csv_format_row(["node_a", "1,000", "ok"])
+  let parsed_row = csv_parse_row(csv_line)
+  assert(parsed_row.len() == 3 && parsed_row[1] == "1,000")
+
+  // Stats
+  let samples = [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]
+  let ok_stats = match stats_stddev(samples) {
+    Result::Ok(sd) => abs_float(sd - 2.0) < 0.000001,
+    Result::Err(_) => false,
+  }
+  assert(ok_stats)
+}
