@@ -2,7 +2,7 @@
 
 <img alt="Veyll — Beyond linear execution." src="./assets/readme/veyll-animated-banner-dark.gif" width="100%">
 
-**Beyond linear execution.**
+<br><br>
 
 [![CI](https://github.com/veyll-lang/veyll/actions/workflows/ci.yml/badge.svg)](https://github.com/veyll-lang/veyll/actions/workflows/ci.yml)
 <img alt="veylc" src="assets/readme/badges/badge-veylc.svg" height="20">
