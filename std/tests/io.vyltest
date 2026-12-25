@@ -47,3 +47,30 @@ test io_saga_compensating_action {
     Option::None => false,
   }
 }
+
+test io_vfs_snapshots_diffs_and_saga_log {
+  let fs0 = vfs_write(vfs_write(vfs_new(), "/a.vyl", "alpha"), "/b.vyl", "beta")
+  let fs_copy = vfs_copy(fs0, "/a.vyl", "/a_copy.vyl")
+  assert vfs_file_count(fs_copy) == 3
+  assert vfs_hash(fs0) != vfs_hash(fs_copy)
+
+  let fs_ren = vfs_rename(fs_copy, "/a_copy.vyl", "/c.vyl")
+  assert !vfs_exists(fs_ren, "/a_copy.vyl")
+  assert vfs_exists(fs_ren, "/c.vyl")
+
+  let fs_mod = vfs_write(fs_ren, "/b.vyl", "beta-v2")
+  let diffs = vfs_diff_paths(fs0, fs_mod)
+  assert diffs.len() == 2
+  assert diffs[0] == "/b.vyl"
+  assert diffs[1] == "/c.vyl"
+
+  let s0 = saga_log_new()
+  let s1 = saga_log_apply(s0, saga_action_new("step1", "do1", "undo1"))
+  let s2 = saga_log_apply(s1, saga_action_new("step2", "do2", "undo2"))
+  assert saga_log_applied_count(s2) == 2
+
+  let undos = saga_log_rollback_all(s2)
+  assert undos.len() == 2
+  assert undos[0] == "undo2"
+  assert undos[1] == "undo1"
+}

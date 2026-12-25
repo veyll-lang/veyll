@@ -2,6 +2,7 @@
 /// Veyll `std::io` — Replayable deterministic effect boundaries, virtual filesystem, and saga compensations.
 
 use std::collections
+use std::hash
 
 // ── EffectLog (Replayable External I/O Boundary) ──────────────────────────
 
@@ -148,4 +149,117 @@ pub fn saga_compensate(action: CompensatingAction, log: EffectLog, tick: Int) : 
     }
     return (next_act, next_log)
   }
+}
+
+// ── VirtualFs Snapshots, Diffs & Multi-Step SagaLog ───────────────────────
+
+/// Copy file `src` to `dst` in `fs` (no-op if `src` does not exist).
+pub fn vfs_copy(fs: VirtualFs, src: String, dst: String) : VirtualFs {
+  return match vfs_read(fs, src) {
+    Option::Some(content) => vfs_write(fs, dst, content),
+    Option::None => fs,
+  }
+}
+
+/// Rename/move `src` to `dst` in `fs` (no-op if `src` does not exist).
+pub fn vfs_rename(fs: VirtualFs, src: String, dst: String) : VirtualFs {
+  return match vfs_read(fs, src) {
+    Option::Some(content) => vfs_delete(vfs_write(fs, dst, content), src),
+    Option::None => fs,
+  }
+}
+
+/// Return the number of files stored in `fs`.
+pub fn vfs_file_count(fs: VirtualFs) : Int {
+  return vfs_list_paths(fs).len()
+}
+
+/// Compute a canonical BLAKE3 snapshot hash over all sorted paths and contents in `fs`.
+pub fn vfs_hash(fs: VirtualFs) : String {
+  let paths = vfs_list_paths(fs)
+  let n = paths.len()
+  let acc = blake3_str("veyll-vfs-v1")
+  for i in 0..n {
+    let p = paths[i]
+    let c = match vfs_read(fs, p) {
+      Option::Some(text) => text,
+      Option::None => "",
+    }
+    let acc = hash_pair(acc, hash_pair(blake3_str(p), blake3_str(c)))
+  }
+  return acc
+}
+
+/// Return sorted list of paths added, removed, or modified between `a` and `b`.
+pub fn vfs_diff_paths(a: VirtualFs, b: VirtualFs) : List<String> {
+  let paths_a = vfs_list_paths(a)
+  let paths_b = vfs_list_paths(b)
+  let diff_map : Map<String, Int> = map_empty()
+
+  let na = paths_a.len()
+  for i in 0..na {
+    let p = paths_a[i]
+    let ca = vfs_read(a, p)
+    let cb = vfs_read(b, p)
+    if ca != cb {
+      let diff_map = map_insert(diff_map, p, 1)
+    }
+  }
+
+  let nb = paths_b.len()
+  for i in 0..nb {
+    let p = paths_b[i]
+    if !vfs_exists(a, p) {
+      let diff_map = map_insert(diff_map, p, 1)
+    }
+  }
+
+  return map_keys(diff_map)
+}
+
+/// Multi-step saga log tracking applied `CompensatingAction`s in execution order.
+pub struct SagaLog {
+  actions: List<CompensatingAction>,
+}
+
+/// Construct an empty `SagaLog`.
+pub fn saga_log_new() : SagaLog {
+  return SagaLog { actions: [] }
+}
+
+/// Append `act` as applied to `log`.
+pub fn saga_log_apply(log: SagaLog, act: CompensatingAction) : SagaLog {
+  let applied_act = CompensatingAction {
+    name: act.name,
+    forward_payload: act.forward_payload,
+    undo_payload: act.undo_payload,
+    applied: true,
+  }
+  return SagaLog { actions: list_push(log.actions, applied_act) }
+}
+
+/// Return the `undo_payload`s of all applied actions in reverse LIFO rollback order.
+pub fn saga_log_rollback_all(log: SagaLog) : List<String> {
+  let out : List<String> = []
+  let n = log.actions.len()
+  for i in 0..n {
+    let idx = n - 1 - i
+    let act = log.actions[idx]
+    if act.applied {
+      let out = list_push(out, act.undo_payload)
+    }
+  }
+  return out
+}
+
+/// Return the number of applied actions in `log`.
+pub fn saga_log_applied_count(log: SagaLog) : Int {
+  let count = 0
+  let n = log.actions.len()
+  for i in 0..n {
+    if log.actions[i].applied {
+      let count = count + 1
+    }
+  }
+  return count
 }

@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.7.3] — 2026-12-25
+
+### Added
+- **`std::io` VirtualFs Snapshots, Diffs & SagaLog** (`std/io.vyl`, `std/tests/io.vyltest`): Added `vfs_copy`, `vfs_rename`, `vfs_file_count`, `vfs_hash`, `vfs_diff_paths`, and multi-step `SagaLog` (`saga_log_new`, `saga_log_apply`, `saga_log_rollback_all`, `saga_log_applied_count`).
+
+---
+
 ## [0.7.2] — 2026-12-25
 
 ### Added
