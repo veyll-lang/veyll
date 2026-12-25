@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.6.7] — 2026-12-25
+
+### Added
+- **`std::math` & `std::collections` Combinators** (`std/math.vyl`, `std/collections.vyl`): Added `lerp`, `approx_eq`, `sum_float`, `mean_float`, `min_list_float`, `max_list_float` in `std::math`, plus `map_merge<V>`, `list_windows_int`, and `list_chunk_int` in `std::collections`.
+
+---
+
 ## [0.6.6] — 2026-12-25
 
 ### Added

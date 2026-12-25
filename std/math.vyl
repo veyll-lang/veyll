@@ -295,3 +295,67 @@ impl Interval {
     }
   }
 }
+
+// ── Interpolation & Deterministic Summary Statistics ──────────────────────
+
+/// Linearly interpolate between `a` and `b` at parameter `t`.
+pub fn lerp(a: Float, b: Float, t: Float) : Float {
+  return a + (b - a) * t
+}
+
+/// Return `true` when `|a - b| <= tol`.
+pub fn approx_eq(a: Float, b: Float, tol: Float) : Bool {
+  return abs_float(a - b) <= tol
+}
+
+/// Sum all elements of `xs` deterministically in index order.
+pub fn sum_float(xs: List<Float>) : Float {
+  let acc = 0.0
+  let n = xs.len()
+  for i in 0..n {
+    let acc = acc + xs[i]
+  }
+  return acc
+}
+
+/// Arithmetic mean of `xs`, or `Option::None` when `xs` is empty.
+pub fn mean_float(xs: List<Float>) : Option<Float> {
+  let n = xs.len()
+  if n == 0 {
+    return Option::None
+  } else {
+    return Option::Some(sum_float(xs) / int_to_float(n))
+  }
+}
+
+/// Minimum element of `xs`, or `Option::None` when `xs` is empty.
+pub fn min_list_float(xs: List<Float>) : Option<Float> {
+  let n = xs.len()
+  if n == 0 {
+    return Option::None
+  } else {
+    let best = xs[0]
+    for i in 1..n {
+      if xs[i] < best {
+        let best = xs[i]
+      }
+    }
+    return Option::Some(best)
+  }
+}
+
+/// Maximum element of `xs`, or `Option::None` when `xs` is empty.
+pub fn max_list_float(xs: List<Float>) : Option<Float> {
+  let n = xs.len()
+  if n == 0 {
+    return Option::None
+  } else {
+    let best = xs[0]
+    for i in 1..n {
+      if xs[i] > best {
+        let best = xs[i]
+      }
+    }
+    return Option::Some(best)
+  }
+}

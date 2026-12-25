@@ -295,3 +295,55 @@ pub fn ring_oldest(r: RingBuffer) : Option<Int> {
 pub fn ring_to_list(r: RingBuffer) : List<Int> {
   return r.items
 }
+
+// ── Map Merge & List Window / Chunk Combinators ───────────────────────────
+
+/// Merge `a` and `b` deterministically, with keys from `b` overriding `a`.
+pub fn map_merge<V>(a: Map<String, V>, b: Map<String, V>) : Map<String, V> {
+  let out = a
+  let keys = map_keys(b)
+  let n = keys.len()
+  for i in 0..n {
+    let k = keys[i]
+    let out = match map_lookup(b, k) {
+      Option::Some(v) => map_insert(out, k, v),
+      Option::None => out,
+    }
+  }
+  return out
+}
+
+/// Produce overlapping contiguous windows of length `size` from `xs`.
+pub fn list_windows_int(xs: List<Int>, size: Int) : List<List<Int>> {
+  let out : List<List<Int>> = []
+  let n = xs.len()
+  if size <= 0 || size > n {
+    return out
+  } else {
+    let limit = n - size + 1
+    for i in 0..limit {
+      let win = list_slice(xs, i, i + size)
+      let out = list_push(out, win)
+    }
+    return out
+  }
+}
+
+/// Split `xs` into non-overlapping contiguous chunks of up to `size` elements.
+pub fn list_chunk_int(xs: List<Int>, size: Int) : List<List<Int>> {
+  let out : List<List<Int>> = []
+  let n = xs.len()
+  if size <= 0 || n == 0 {
+    return out
+  } else {
+    let idx = 0
+    let steps = (n + size - 1) / size
+    for s in 0..steps {
+      let end = if idx + size < n { idx + size } else { n }
+      let chunk = list_slice(xs, idx, end)
+      let out = list_push(out, chunk)
+      let idx = end
+    }
+    return out
+  }
+}
