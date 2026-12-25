@@ -6,41 +6,166 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  test-and-lint:
-    name: Build, Test & Clippy (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+  # ── Stage 0: Fast Preflight ──────────────────────────────────────────────
+  preflight:
+    name: Preflight & Workspace Graph
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo metadata --locked --no-deps > /dev/null
+
+  # ── Stage 1: Parallel Static Checks & Unit Tests ─────────────────────────
+  format:
+    name: Format (rustfmt)
+    needs: [preflight]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
+  clippy:
+    name: Lint (clippy)
+    needs: [preflight]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-      - run: cargo test --workspace
+      - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  audit:
+    name: Audit (WCAG 2.1 AA & Determinism)
+    needs: [preflight]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo run --bin veyl -- audit
+      - run: cargo run --bin veyl -- audit --json
+
+  unit-tests:
+    name: Unit Tests (${{ matrix.os }})
+    needs: [preflight]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --lib
+
+  # ── Stage 2: Parallel Integration, Conformance & Codegen Branches ────────
+  integration-tests:
+    name: Integration Tests (${{ matrix.os }})
+    needs: [unit-tests, clippy]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p veyl --test integration
+
+  conformance-and-examples:
+    name: Conformance Suite & Examples
+    needs: [unit-tests, clippy]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo run --bin veyl -- test tests/conformance
       - run: cargo run --bin veyl -- check --timeline=all examples/ledger.vyl
       - run: cargo run --bin veyl -- check examples/consensus.vyl
       - run: cargo run --bin veyl -- check examples/pendulum.vyl
       - run: cargo run --bin veyl -- check examples/escrow.vyl
-      - run: cargo run --bin veyl -- check --verify examples/vault.vyl
+      - run: cargo run --bin veyl -- check --verify --cegar examples/vault.vyl
+      - run: cargo run --bin veyl -- check examples/traits_generics.vyl
       - run: cargo run --bin veyl -- test examples/escrow.vyl
       - run: cargo run --bin veyl -- test examples/vault.vyl
-      - run: cargo run --bin veyl -- build --release examples/vault.vyl
-      - run: cargo run --bin veyl -- build --target=wasm32 examples/vault.vyl
-      - run: cargo run --bin veyl -- check examples/traits_generics.vyl
       - run: cargo run --bin veyl -- test examples/traits_generics.vyl
       - run: cargo run --bin veyl -- test examples/ledger.vyltest
-      - run: cargo run --bin veyl -- test tests/conformance
-      - run: cargo run --bin veyl -- audit
-      - run: cargo run --bin veyl -- bench --iterations=5 examples/vault.vyl
-      - name: Verify cross-run determinism
+
+  codegen-targets:
+    name: Codegen & AOT Backends
+    needs: [unit-tests, clippy]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo run --bin veyl -- build --release examples/vault.vyl
+      - run: cargo run --bin veyl -- build --target=wasm32 examples/vault.vyl
+      - run: cargo run --bin veyl -- build --target=native examples/vault.vyl
+      - run: cargo run --bin veyl -- build --target=aot --arch=x86_64 --format=elf examples/vault.vyl
+      - run: cargo run --bin veyl -- build --target=aot --arch=x86_64 --format=pe examples/vault.vyl
+      - run: cargo run --bin veyl -- build --target=aot --arch=aarch64 --format=elf examples/vault.vyl
+
+  # ── Stage 3: Determinism & Benchmark Convergence ─────────────────────────
+  determinism-and-bench:
+    name: Cross-Run Determinism & Bench
+    needs: [integration-tests, conformance-and-examples, codegen-targets]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Verify cross-run replay determinism
         shell: bash
         run: |
           cargo run -q --bin veyl -- run examples/ledger.vyl > run1.txt
           cargo run -q --bin veyl -- run examples/ledger.vyl > run2.txt
           diff -u run1.txt run2.txt
+      - name: Verify single-thread vs multi-thread solver determinism
+        shell: bash
+        run: |
+          cargo run -q --bin veyl -- check --json -j 1 examples/parallel_consensus.vyl > j1.json
+          cargo run -q --bin veyl -- check --json -j 4 examples/parallel_consensus.vyl > j4.json
+          diff -u j1.json j4.json
+      - run: cargo run --bin veyl -- bench --iterations=5 examples/vault.vyl
+
+  # ── Stage 4: Branch-Protection Convergence Gate ──────────────────────────
+  ci-gate:
+    name: CI Gate
+    needs:
+      - format
+      - clippy
+      - audit
+      - unit-tests
+      - integration-tests
+      - conformance-and-examples
+      - codegen-targets
+      - determinism-and-bench
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check all upstream jobs succeeded
+        shell: bash
+        run: |
+          for res in "${{ needs.format.result }}" "${{ needs.clippy.result }}" "${{ needs.audit.result }}" "${{ needs.unit-tests.result }}" "${{ needs.integration-tests.result }}" "${{ needs.conformance-and-examples.result }}" "${{ needs.codegen-targets.result }}" "${{ needs.determinism-and-bench.result }}"; do
+            if [ "$res" != "success" ]; then
+              echo "Upstream job failed or was cancelled (status: $res)"
+              exit 1
+            fi
+          done
