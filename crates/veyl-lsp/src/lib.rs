@@ -65,7 +65,10 @@ impl LspServer {
                             "definitionProvider": true,
                             "renameProvider": true,
                             "inlayHintProvider": true,
-                            "documentSymbolProvider": true
+                            "documentSymbolProvider": true,
+                            "completionProvider": {
+                                "triggerCharacters": [".", ":"]
+                            }
                         },
                         "serverInfo": {
                             "name": "veyl-lsp",
@@ -135,6 +138,10 @@ impl LspServer {
             }
             "textDocument/documentSymbol" => {
                 let result = self.handle_document_symbols(&params);
+                vec![json!({ "jsonrpc": "2.0", "id": id, "result": result })]
+            }
+            "textDocument/completion" => {
+                let result = self.handle_completion(&params);
                 vec![json!({ "jsonrpc": "2.0", "id": id, "result": result })]
             }
             _ => {
@@ -376,6 +383,47 @@ impl LspServer {
             })
             .collect();
         Value::Array(out)
+    }
+
+    fn handle_completion(&self, params: &Value) -> Value {
+        let mut items = Vec::new();
+        if let Some(uri) = params.pointer("/textDocument/uri").and_then(|v| v.as_str()) {
+            if let Some(text) = self.documents.get(uri) {
+                for sym in collect_symbols(text) {
+                    items.push(json!({
+                        "label": sym.name,
+                        "kind": sym.kind,
+                        "detail": sym.detail,
+                    }));
+                }
+            }
+        }
+        const KEYWORDS: &[&str] = &[
+            "state", "constraint", "invariant", "branch", "commit", "revert",
+            "fn", "struct", "enum", "trait", "impl", "const", "let", "if",
+            "else", "match", "for", "while", "return", "assert", "assume",
+            "requires", "ensures", "modifies", "forall", "exists", "use", "pub", "test",
+        ];
+        for kw in KEYWORDS {
+            items.push(json!({
+                "label": kw,
+                "kind": 14, // Keyword
+                "detail": "Veyll keyword",
+            }));
+        }
+        const TYPES_AND_STD: &[&str] = &[
+            "Int", "Float", "Bool", "String", "Option", "Result", "List", "Map",
+            "std::core", "std::math", "std::collections", "std::string", "std::linalg",
+            "std::graph", "std::encoding", "std::csv", "std::stats",
+        ];
+        for ty in TYPES_AND_STD {
+            items.push(json!({
+                "label": ty,
+                "kind": 9, // Module / Type
+                "detail": "Veyll built-in type or std module",
+            }));
+        }
+        Value::Array(items)
     }
 
     fn extract_doc_pos<'a>(&'a self, params: &'a Value) -> Option<(&'a str, &'a str, usize, usize)> {
@@ -623,6 +671,21 @@ fn main() { spend(1500) }
             }
         }));
         assert!(rename[0]["result"]["changes"][uri].as_array().unwrap().len() >= 4);
+
+        // Completion items
+        let comp = srv.handle_message(json!({
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "textDocument/completion",
+            "params": {
+                "textDocument": { "uri": uri },
+                "position": { "line": 7, "character": 12 }
+            }
+        }));
+        let items = comp[0]["result"].as_array().unwrap();
+        assert!(items.iter().any(|it| it["label"] == "Balance"));
+        assert!(items.iter().any(|it| it["label"] == "NonNeg"));
+        assert!(items.iter().any(|it| it["label"] == "constraint"));
 
         let shut = srv.handle_message(json!({
             "jsonrpc": "2.0",

@@ -22,6 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.8.6] — 2026-12-26
+
+### Added
+- **Expanded `BytecodeVM` (`veyl-codegen`)**: Added `Float` arithmetic (`Add`, `Sub`, `Mul`, `Div`) and `Float`/`Bool`/`String` comparison evaluation (`Eq`, `Ne`, `Lt`, `Le`, `Gt`, `Ge`) alongside existing `Int` and unary (`Neg`, `Not`) opcodes.
+- **LSP Completions (`veyl-lsp`)**: Added `completionProvider` capability and `textDocument/completion` handler returning deterministic keyword, primitive/stdlib, and in-document symbol completions (`state`, `constraint`, `branch`, `fn`, `struct`, `enum`, `const`).
+
+---
+
 ## [0.8.5] — 2026-12-26
 
 ### Added

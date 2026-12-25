@@ -229,6 +229,18 @@ impl BytecodeVM {
                         (Opcode::Mod, StateValue::Int(a), StateValue::Int(b)) if b != 0 => {
                             stack.push(StateValue::Int(a % b))
                         }
+                        (Opcode::Add, StateValue::Float(a), StateValue::Float(b)) => {
+                            stack.push(StateValue::Float(a + b))
+                        }
+                        (Opcode::Sub, StateValue::Float(a), StateValue::Float(b)) => {
+                            stack.push(StateValue::Float(a - b))
+                        }
+                        (Opcode::Mul, StateValue::Float(a), StateValue::Float(b)) => {
+                            stack.push(StateValue::Float(a * b))
+                        }
+                        (Opcode::Div, StateValue::Float(a), StateValue::Float(b)) if b != 0.0 => {
+                            stack.push(StateValue::Float(a / b))
+                        }
                         _ => return Err("Arithmetic error in BytecodeVM".to_string()),
                     }
                 }
@@ -242,6 +254,20 @@ impl BytecodeVM {
                         (Opcode::Le, StateValue::Int(a), StateValue::Int(b)) => a <= b,
                         (Opcode::Gt, StateValue::Int(a), StateValue::Int(b)) => a > b,
                         (Opcode::Ge, StateValue::Int(a), StateValue::Int(b)) => a >= b,
+                        (Opcode::Eq, StateValue::Float(a), StateValue::Float(b)) => a == b,
+                        (Opcode::Ne, StateValue::Float(a), StateValue::Float(b)) => a != b,
+                        (Opcode::Lt, StateValue::Float(a), StateValue::Float(b)) => a < b,
+                        (Opcode::Le, StateValue::Float(a), StateValue::Float(b)) => a <= b,
+                        (Opcode::Gt, StateValue::Float(a), StateValue::Float(b)) => a > b,
+                        (Opcode::Ge, StateValue::Float(a), StateValue::Float(b)) => a >= b,
+                        (Opcode::Eq, StateValue::Bool(a), StateValue::Bool(b)) => a == b,
+                        (Opcode::Ne, StateValue::Bool(a), StateValue::Bool(b)) => a != b,
+                        (Opcode::Eq, StateValue::String(a), StateValue::String(b)) => a == b,
+                        (Opcode::Ne, StateValue::String(a), StateValue::String(b)) => a != b,
+                        (Opcode::Lt, StateValue::String(a), StateValue::String(b)) => a < b,
+                        (Opcode::Le, StateValue::String(a), StateValue::String(b)) => a <= b,
+                        (Opcode::Gt, StateValue::String(a), StateValue::String(b)) => a > b,
+                        (Opcode::Ge, StateValue::String(a), StateValue::String(b)) => a >= b,
                         _ => return Err("Comparison error in BytecodeVM".to_string()),
                     };
                     stack.push(StateValue::Bool(res));

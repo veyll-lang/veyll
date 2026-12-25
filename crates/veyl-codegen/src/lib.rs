@@ -106,4 +106,58 @@ branch settle(amount: Int) {
             assert!(status.success(), "PE32+ AOT binary exited with {:?}", status.code());
         }
     }
+
+    #[test]
+    fn test_bytecode_vm_arithmetic_comparisons_and_unary() {
+        let store = StateStore::new();
+        assert_eq!(
+            BytecodeVM::eval_chunk(
+                &[Opcode::PushInt(17), Opcode::PushInt(5), Opcode::Mod, Opcode::Neg, Opcode::Halt],
+                &store,
+                0,
+            )
+            .unwrap(),
+            StateValue::Int(-2)
+        );
+        assert_eq!(
+            BytecodeVM::eval_chunk(
+                &[
+                    Opcode::PushFloat(2.5),
+                    Opcode::PushFloat(1.5),
+                    Opcode::Add,
+                    Opcode::PushFloat(4.0),
+                    Opcode::Eq,
+                    Opcode::Not,
+                    Opcode::Halt,
+                ],
+                &store,
+                0,
+            )
+            .unwrap(),
+            StateValue::Bool(false)
+        );
+        assert_eq!(
+            BytecodeVM::eval_chunk(
+                &[
+                    Opcode::PushStr("alpha".into()),
+                    Opcode::PushStr("beta".into()),
+                    Opcode::Lt,
+                    Opcode::Halt,
+                ],
+                &store,
+                0,
+            )
+            .unwrap(),
+            StateValue::Bool(true)
+        );
+        assert_eq!(
+            BytecodeVM::eval_chunk(
+                &[Opcode::PushInt(10), Opcode::PushInt(10), Opcode::Ge, Opcode::Halt],
+                &store,
+                0,
+            )
+            .unwrap(),
+            StateValue::Bool(true)
+        );
+    }
 }
