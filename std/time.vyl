@@ -1,13 +1,149 @@
 #![no_prelude]
-// Veyll std::time — Discrete logical time primitives
+/// Veyll `std::time` — Discrete logical time, durations, sliding windows, and causal clocks.
 
-pub state Tick(t) : Int = 0
+use std::collections
 
-constraint MonotonicTick {
-  forall t: Tick(t) >= 0
+// ── Duration ──────────────────────────────────────────────────────────────
+
+/// Non-negative discrete logical duration measured in ticks.
+pub struct Duration {
+  ticks: Int,
 }
 
-pub branch advance {
-  commit ~> Tick(t + 1) = Tick(t) + 1
-  revert ~> Tick(t + 1) = Tick(t)
+/// Construct a `Duration`, clamping negative values to `0`.
+pub fn duration_new(ticks: Int) : Duration {
+  let t = if ticks < 0 { 0 } else { ticks }
+  return Duration { ticks: t }
+}
+
+/// Add two `Duration` values.
+pub fn duration_add(a: Duration, b: Duration) : Duration {
+  return Duration { ticks: a.ticks + b.ticks }
+}
+
+/// Saturating subtraction `max(0, a.ticks - b.ticks)`.
+pub fn duration_sub(a: Duration, b: Duration) : Duration {
+  let diff = a.ticks - b.ticks
+  return duration_new(diff)
+}
+
+/// Return `true` when `d.ticks == 0`.
+pub fn duration_is_zero(d: Duration) : Bool {
+  return d.ticks == 0
+}
+
+// ── TimeRange & Sliding Windows ───────────────────────────────────────────
+
+/// Half-open discrete logical time interval `[start, end)`.
+pub struct TimeRange {
+  start: Int,
+  end: Int,
+}
+
+/// Construct a `TimeRange`, normalizing `end >= start`.
+pub fn time_range_new(start: Int, end: Int) : TimeRange {
+  let s = if start < 0 { 0 } else { start }
+  let e = if end < s { s } else { end }
+  return TimeRange { start: s, end: e }
+}
+
+/// Return the number of ticks in `[r.start, r.end)`.
+pub fn time_range_len(r: TimeRange) : Int {
+  return r.end - r.start
+}
+
+/// Return `true` if `tick` lies inside `[r.start, r.end)`.
+pub fn time_range_contains(r: TimeRange, tick: Int) : Bool {
+  return tick >= r.start && tick < r.end
+}
+
+/// Return `true` if `a` and `b` share at least one tick.
+pub fn time_range_overlaps(a: TimeRange, b: TimeRange) : Bool {
+  return a.start < b.end && b.start < a.end
+}
+
+/// Construct a trailing sliding window `[max(0, t - width + 1), t + 1)` ending at `t`.
+pub fn time_window(t: Int, width: Int) : TimeRange {
+  let w = if width < 1 { 1 } else { width }
+  let end = max(0, t + 1)
+  let start = max(0, end - w)
+  return TimeRange { start: start, end: end }
+}
+
+// ── Lamport Scalar Logical Clock ──────────────────────────────────────────
+
+/// Scalar Lamport logical clock for causal ordering.
+pub struct LamportClock {
+  value: Int,
+}
+
+/// Create a new `LamportClock` initialized at `0`.
+pub fn lamport_new() : LamportClock {
+  return LamportClock { value: 0 }
+}
+
+/// Advance a `LamportClock` by one local event (`value + 1`).
+pub fn lamport_tick(c: LamportClock) : LamportClock {
+  return LamportClock { value: c.value + 1 }
+}
+
+/// Merge a local `LamportClock` with a received timestamp (`max(local, remote) + 1`).
+pub fn lamport_merge(local: LamportClock, remote_ts: Int) : LamportClock {
+  return LamportClock { value: max(local.value, remote_ts) + 1 }
+}
+
+/// Return `true` if `a` strictly precedes `b` (`a.value < b.value`).
+pub fn lamport_happens_before(a: LamportClock, b: LamportClock) : Bool {
+  return a.value < b.value
+}
+
+// ── VectorClock (Deterministic Map<String, Int>) ──────────────────────────
+
+/// Causal vector clock keyed by canonical node identifiers.
+pub struct VectorClock {
+  entries: Map<String, Int>,
+}
+
+/// Create an empty `VectorClock`.
+pub fn vclock_new() : VectorClock {
+  return VectorClock { entries: map_empty() }
+}
+
+/// Get the logical counter for `node` (`0` if absent).
+pub fn vclock_get(vc: VectorClock, node: String) : Int {
+  return map_get_or_int(vc.entries, node, 0)
+}
+
+/// Increment `node`'s counter by `1` in `vc`.
+pub fn vclock_tick(vc: VectorClock, node: String) : VectorClock {
+  let cur = vclock_get(vc, node)
+  return VectorClock { entries: map_insert(vc.entries, node, cur + 1) }
+}
+
+/// Component-wise maximum merge of two vector clocks.
+pub fn vclock_merge(a: VectorClock, b: VectorClock) : VectorClock {
+  let merged = a.entries
+  let b_keys = map_keys(b.entries)
+  let n = b_keys.len()
+  for i in 0..n {
+    let k = b_keys[i]
+    let va = map_get_or_int(merged, k, 0)
+    let vb = map_get_or_int(b.entries, k, 0)
+    let merged = map_insert(merged, k, max(va, vb))
+  }
+  return VectorClock { entries: merged }
+}
+
+/// Return `true` if `a` causally dominates or equals `b` (`forall k: a[k] >= b[k]`).
+pub fn vclock_dominates(a: VectorClock, b: VectorClock) : Bool {
+  let b_keys = map_keys(b.entries)
+  let n = b_keys.len()
+  let ok = true
+  for i in 0..n {
+    let k = b_keys[i]
+    if vclock_get(a, k) < vclock_get(b, k) {
+      let ok = false
+    }
+  }
+  return ok
 }

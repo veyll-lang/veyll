@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.22] — 2026-12-23
+
+Logical clocks, durations, time ranges, and sliding windows in `std::time`.
+
+### Added
+- **`std::time` (`std/time.vyl`):**
+  - Added `Duration`, `TimeRange` + `time_window`, `LamportClock`, and `VectorClock` (`vclock_new`, `vclock_get`, `vclock_tick`, `vclock_merge`, `vclock_dominates`).
+- **Tests (`std/tests/time.vyltest`):**
+  - Added verification suite for durations, half-open time ranges, sliding windows, Lamport clocks, and vector clocks.
+
+---
+
 ## [0.5.21] — 2026-12-23
 
 Closure-powered combinators for `std::option` and `std::result`.

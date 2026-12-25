@@ -1,0 +1,43 @@
+/// Verification suite for `std::time` (`v0.5.22`)
+
+use std::time
+
+test duration_and_time_range {
+  let d1 = duration_new(10)
+  let d2 = duration_new(4)
+  assert duration_add(d1, d2).ticks == 14
+  assert duration_sub(d1, d2).ticks == 6
+  assert duration_is_zero(duration_sub(d2, d1))
+
+  let r1 = time_range_new(2, 6)
+  let r2 = time_range_new(5, 9)
+  let r3 = time_range_new(10, 12)
+  assert time_range_len(r1) == 4
+  assert time_range_contains(r1, 2)
+  assert !time_range_contains(r1, 6)
+  assert time_range_overlaps(r1, r2)
+  assert !time_range_overlaps(r1, r3)
+
+  let w = time_window(5, 3)
+  assert w.start == 3
+  assert w.end == 6
+}
+
+test lamport_and_vector_clocks {
+  let c0 = lamport_new()
+  let c1 = lamport_tick(c0)
+  let c2 = lamport_merge(c1, 10)
+  assert c1.value == 1
+  assert c2.value == 11
+  assert lamport_happens_before(c1, c2)
+
+  let va = vclock_tick(vclock_tick(vclock_new(), "node-a"), "node-a")
+  let vb = vclock_tick(vclock_new(), "node-b")
+  let vm = vclock_merge(va, vb)
+
+  assert vclock_get(vm, "node-a") == 2
+  assert vclock_get(vm, "node-b") == 1
+  assert vclock_dominates(vm, va)
+  assert vclock_dominates(vm, vb)
+  assert !vclock_dominates(va, vb)
+}
