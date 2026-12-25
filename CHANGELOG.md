@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.6.6] — 2026-12-25
+
+### Added
+- **`std::net`** (`std/net.vyl`, `std/tests/net.vyltest`): Deterministic simulated network (`Packet`, `SimNetwork`, `net_new`, `net_send`, `net_partition`, `net_heal`, `net_is_partitioned`, `net_deliver_due`, `net_in_flight_count`, `net_delivered_count`).
+
+---
+
 ## [0.6.5] — 2026-12-25
 
 ### Added

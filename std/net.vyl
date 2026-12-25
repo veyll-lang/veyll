@@ -1,0 +1,142 @@
+#![no_prelude]
+/// Veyll `std::net` — Deterministic simulated message-passing network with latency and fault partitions.
+
+use std::collections
+
+/// Deterministic network packet scheduled for delivery at logical tick `deliver_at`.
+pub struct Packet {
+  id: Int,
+  src: String,
+  dst: String,
+  payload: String,
+  deliver_at: Int,
+}
+
+/// Deterministic in-memory simulated network with partition tracking.
+pub struct SimNetwork {
+  in_flight: List<Packet>,
+  delivered: List<Packet>,
+  partitions: List<String>,
+  next_id: Int,
+}
+
+/// Construct an empty `SimNetwork` with no packets and no active partitions.
+pub fn net_new() : SimNetwork {
+  let empty_in : List<Packet> = []
+  let empty_del : List<Packet> = []
+  let empty_parts : List<String> = []
+  return SimNetwork {
+    in_flight: empty_in,
+    delivered: empty_del,
+    partitions: empty_parts,
+    next_id: 1,
+  }
+}
+
+fn partition_key(a: String, b: String) : String {
+  return a + "->" + b
+}
+
+/// Return `true` if bidirectional communication between `a` and `b` is currently partitioned.
+pub fn net_is_partitioned(net: SimNetwork, a: String, b: String) : Bool {
+  let k1 = partition_key(a, b)
+  let k2 = partition_key(b, a)
+  let n = net.partitions.len()
+  let found = false
+  for i in 0..n {
+    if net.partitions[i] == k1 || net.partitions[i] == k2 {
+      let found = true
+    }
+  }
+  return found
+}
+
+/// Partition the bidirectional link between `a` and `b`.
+pub fn net_partition(net: SimNetwork, a: String, b: String) : SimNetwork {
+  if net_is_partitioned(net, a, b) {
+    return net
+  } else {
+    let key = partition_key(a, b)
+    let parts = list_push(net.partitions, key)
+    return SimNetwork {
+      in_flight: net.in_flight,
+      delivered: net.delivered,
+      partitions: parts,
+      next_id: net.next_id,
+    }
+  }
+}
+
+/// Heal any active partition between `a` and `b`.
+pub fn net_heal(net: SimNetwork, a: String, b: String) : SimNetwork {
+  let k1 = partition_key(a, b)
+  let k2 = partition_key(b, a)
+  let parts : List<String> = []
+  let n = net.partitions.len()
+  for i in 0..n {
+    if net.partitions[i] != k1 && net.partitions[i] != k2 {
+      let parts = list_push(parts, net.partitions[i])
+    }
+  }
+  return SimNetwork {
+    in_flight: net.in_flight,
+    delivered: net.delivered,
+    partitions: parts,
+    next_id: net.next_id,
+  }
+}
+
+/// Send `payload` from `src` to `dst` to arrive at `deliver_at`. Drops deterministically if partitioned.
+pub fn net_send(net: SimNetwork, src: String, dst: String, payload: String, deliver_at: Int) : SimNetwork {
+  if net_is_partitioned(net, src, dst) {
+    return net
+  } else {
+    let pkt = Packet {
+      id: net.next_id,
+      src: src,
+      dst: dst,
+      payload: payload,
+      deliver_at: deliver_at,
+    }
+    let next_in = list_push(net.in_flight, pkt)
+    return SimNetwork {
+      in_flight: next_in,
+      delivered: net.delivered,
+      partitions: net.partitions,
+      next_id: net.next_id + 1,
+    }
+  }
+}
+
+/// Deliver all unpartitioned in-flight packets with `deliver_at <= tick`, dropping partitioned ones.
+pub fn net_deliver_due(net: SimNetwork, tick: Int) : SimNetwork {
+  let remaining : List<Packet> = []
+  let del = net.delivered
+  let n = net.in_flight.len()
+  for i in 0..n {
+    let pkt = net.in_flight[i]
+    if pkt.deliver_at <= tick {
+      if !net_is_partitioned(net, pkt.src, pkt.dst) {
+        let del = list_push(del, pkt)
+      }
+    } else {
+      let remaining = list_push(remaining, pkt)
+    }
+  }
+  return SimNetwork {
+    in_flight: remaining,
+    delivered: del,
+    partitions: net.partitions,
+    next_id: net.next_id,
+  }
+}
+
+/// Return the number of packets currently in flight.
+pub fn net_in_flight_count(net: SimNetwork) : Int {
+  return net.in_flight.len()
+}
+
+/// Return the total number of delivered packets.
+pub fn net_delivered_count(net: SimNetwork) : Int {
+  return net.delivered.len()
+}
