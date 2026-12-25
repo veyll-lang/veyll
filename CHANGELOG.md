@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.7.6] — 2026-12-25
+
+### Added
+- **`std::temporal` Sliding Windows & Trend Combinators** (`std/temporal.vyl`, `std/tests/temporal.vyltest`, `std/core.vyl`): Added `window_sum_int`, `window_min_int`, `window_max_int`, `is_strictly_increasing`, `is_strictly_decreasing`, and `count_transitions`; bumped `VEYLL_PATCH = 6`.
+
+---
+
 ## [0.7.5] — 2026-12-25
 
 ### Added
