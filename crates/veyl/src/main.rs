@@ -4,12 +4,13 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 use std::path::{Path, PathBuf};
 use veyl_diag::{explain_code, DiagnosticEmitter, StatusMarker};
-use veyl_solver::smt::SmtBackendKind;
+use veyl_solver::{smt::SmtBackendKind, SolverLimits};
 use veyl_syntax::span::FileId;
 use veylc::{
-    bench_file_with_threads, build_file, check_file_with_threads, doc_file, emit_smt2,
-    format_source, query_cache_clean, query_cache_stats, replay_trace_file, run_file_with_threads,
-    save_trace_file, test_file, trace_file, verify_file, AotArch, AotFormat, BuildTarget, DocFormat,
+    bench_file_with_threads, build_file, check_file_with_options, diff_trace_files, doc_file,
+    emit_smt2, format_source, query_cache_clean, query_cache_stats, replay_trace_file,
+    run_file_with_threads, save_trace_file, test_file, trace_file, verify_file, AotArch,
+    AotFormat, BuildTarget, DocFormat,
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -56,6 +57,12 @@ enum Commands {
         /// Number of parallel solver worker threads (`0` = auto-detect)
         #[arg(short = 'j', long, default_value = "0")]
         threads: usize,
+        /// Optional maximum active timeline budget
+        #[arg(long)]
+        max_timelines: Option<usize>,
+        /// Optional maximum logical tick budget
+        #[arg(long)]
+        max_ticks: Option<i64>,
     },
     /// Execute valid timelines deterministically
     Run {
@@ -84,6 +91,9 @@ enum Commands {
         /// Verify Merkle root integrity of every tick
         #[arg(long, default_value = "true")]
         verify: bool,
+        /// Compare against a second .vyltrace bundle and report the first divergence
+        #[arg(long)]
+        diff: Option<PathBuf>,
     },
     /// Print ASCII timeline branch graph with constraint planes
     Trace {
@@ -213,7 +223,22 @@ fn main() -> Result<()> {
             no_cache,
             emit_smt2: do_smt2,
             threads,
-        } => cmd_check(file, timeline, json, verify, smt, no_cache, do_smt2, threads),
+            max_timelines,
+            max_ticks,
+        } => cmd_check(
+            file,
+            timeline,
+            json,
+            verify,
+            smt,
+            no_cache,
+            do_smt2,
+            threads,
+            SolverLimits {
+                max_timelines,
+                max_ticks,
+            },
+        ),
         Commands::Run {
             file,
             replay,
@@ -225,7 +250,8 @@ fn main() -> Result<()> {
             timeline,
             tick,
             verify,
-        } => cmd_replay(trace_file, timeline, tick, verify),
+            diff,
+        } => cmd_replay(trace_file, timeline, tick, verify, diff),
         Commands::Trace { file } => cmd_trace(file),
         Commands::Fmt { path, check } => cmd_fmt(path, check),
         Commands::Test { path } => cmd_test(path),
@@ -309,6 +335,7 @@ fn cmd_check(
     no_cache: bool,
     do_smt2: bool,
     threads: usize,
+    limits: SolverLimits,
 ) -> Result<()> {
     if do_smt2 {
         match emit_smt2(&file) {
@@ -341,7 +368,7 @@ fn cmd_check(
         Some(id)
     };
 
-    match check_file_with_threads(&file, filter, json, threads) {
+    match check_file_with_options(&file, filter, json, threads, limits) {
         Ok(result) => result.render()?,
         Err(errors) => print_errors_and_exit(&file, errors),
     }
@@ -380,7 +407,35 @@ fn cmd_replay(
     timeline: Option<u64>,
     tick: Option<i64>,
     verify: bool,
+    diff: Option<PathBuf>,
 ) -> Result<()> {
+    if let Some(other_path) = diff {
+        match diff_trace_files(&trace_path, &other_path) {
+            Ok(d) => {
+                println!("\n  VEYLL {} · .vyltrace diff\n", VERSION);
+                if d.identical {
+                    println!(
+                        "  {} IDENTICAL   ({} == {})\n",
+                        StatusMarker::Satisfied.as_str(),
+                        trace_path.display(),
+                        other_path.display()
+                    );
+                } else {
+                    println!(
+                        "  {} DIVERGED    timeline #{:02} at t={:02} (left {} vs right {})\n",
+                        StatusMarker::Violated.as_str(),
+                        d.first_diverging_timeline.unwrap_or(0),
+                        d.first_diverging_tick.unwrap_or(0),
+                        d.left_hash,
+                        d.right_hash
+                    );
+                    std::process::exit(1);
+                }
+                return Ok(());
+            }
+            Err(errors) => print_errors_and_exit(&trace_path, errors),
+        }
+    }
     match replay_trace_file(&trace_path, timeline, tick, verify) {
         Ok(result) => result.render()?,
         Err(errors) => print_errors_and_exit(&trace_path, errors),

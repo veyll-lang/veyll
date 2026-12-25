@@ -21,13 +21,14 @@ use veyl_hir::{
 use veyl_mir::{lower_hir_to_mir, optimize_mir, MirOptimizationStats};
 use veyl_query::{PersistedQueryCache, QueryDatabase};
 use veyl_runtime::{
-    trace_format::{TraceBranchEvent, TraceConverged, TracePruned, TraceTick, TraceTimeline},
+    trace_format::{TraceBranchEvent, TraceConverged, TraceDiff, TracePruned, TraceTick, TraceTimeline},
     Timeline, TimelineId, TimelineVM, VylTrace,
 };
 use veyl_solver::{
     run_module_tests,
     smt::{verify_module, ProofStatus, SmtBackendKind, SmtLib2Encoder, VerificationReport},
-    solve_module, solve_module_parallel, ConvergedBranch, PrunedBranch, SolveResult, TestOutcome,
+    solve_module, solve_module_parallel, solve_module_with_limits, ConvergedBranch, PrunedBranch,
+    SolveResult, SolverLimits, TestOutcome,
 };
 use veyl_syntax::span::Span;
 
@@ -516,6 +517,17 @@ pub fn check_file_with_threads(
     json_output: bool,
     threads: usize,
 ) -> Result<CheckResult, Vec<Diagnostic>> {
+    check_file_with_options(path, timeline_filter, json_output, threads, SolverLimits::default())
+}
+
+/// Check a `.vyl` file with explicit thread count and solver resource limits.
+pub fn check_file_with_options(
+    path: &Path,
+    timeline_filter: Option<u64>,
+    json_output: bool,
+    threads: usize,
+    limits: SolverLimits,
+) -> Result<CheckResult, Vec<Diagnostic>> {
     let mut db = QueryDatabase::new();
     let _ = db.load_file_from_disk(path);
     let _ = db.parse_query(path);
@@ -526,7 +538,7 @@ pub fn check_file_with_threads(
     let _ = db.save_disk_cache(&cache_dir);
 
     let hir = compile_file(path)?;
-    let solve_result = solve_module_parallel(&hir, threads)?;
+    let solve_result = solve_module_with_limits(&hir, threads, limits)?;
 
     Ok(CheckResult {
         file_path: path.display().to_string(),
@@ -535,6 +547,27 @@ pub fn check_file_with_threads(
         timeline_filter,
         json_output,
     })
+}
+
+/// Diff two `.vyltrace` bundles and return the first divergence if any.
+pub fn diff_trace_files(left_path: &Path, right_path: &Path) -> Result<TraceDiff, Vec<Diagnostic>> {
+    let l_raw = std::fs::read_to_string(left_path).map_err(|e| {
+        vec![Diagnostic::error(
+            format!("Failed to read '{}': {}", left_path.display(), e),
+            Span::default(),
+        )]
+    })?;
+    let r_raw = std::fs::read_to_string(right_path).map_err(|e| {
+        vec![Diagnostic::error(
+            format!("Failed to read '{}': {}", right_path.display(), e),
+            Span::default(),
+        )]
+    })?;
+    let l = VylTrace::from_json(&l_raw)
+        .map_err(|e| vec![Diagnostic::error(e, Span::default())])?;
+    let r = VylTrace::from_json(&r_raw)
+        .map_err(|e| vec![Diagnostic::error(e, Span::default())])?;
+    Ok(l.diff(&r))
 }
 
 /// Read persisted incremental query cache stats from `<dir>/.veyll-cache`.

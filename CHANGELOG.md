@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.7.9] — 2026-12-25
+
+### Added
+- **Solver Safety Budgets & `.vyltrace` Diffing** (`veyl-solver`, `veyl-runtime`, `veylc`, `veyl`): Added `SolverLimits` (`--max-timelines`, `--max-ticks` on `veyl check`) and `VylTrace::diff` (`--diff` on `veyl replay`).
+
+---
+
 ## [0.7.8] — 2026-12-25
 
 ### Added

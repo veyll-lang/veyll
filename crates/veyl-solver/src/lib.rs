@@ -58,9 +58,16 @@ pub struct TestOutcome {
     pub error: Option<String>,
 }
 
+/// Resource safety budgets for temporal exploration.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SolverLimits {
+    pub max_timelines: Option<usize>,
+    pub max_ticks: Option<i64>,
+}
+
 /// Solve a Veyll module, returning all valid timelines, pruned branches, and convergences.
 pub fn solve_module(module: &HirModule) -> Result<SolveResult, Vec<Diagnostic>> {
-    let solver = Solver::new(module, 1);
+    let solver = Solver::new(module, 1, SolverLimits::default());
     solver.solve()
 }
 
@@ -69,8 +76,17 @@ pub fn solve_module_parallel(
     module: &HirModule,
     threads: usize,
 ) -> Result<SolveResult, Vec<Diagnostic>> {
+    solve_module_with_limits(module, threads, SolverLimits::default())
+}
+
+/// Solve a Veyll module deterministically with explicit thread count and resource budgets.
+pub fn solve_module_with_limits(
+    module: &HirModule,
+    threads: usize,
+    limits: SolverLimits,
+) -> Result<SolveResult, Vec<Diagnostic>> {
     let resolved = parallel::resolve_thread_count(threads);
-    let solver = Solver::new(module, resolved);
+    let solver = Solver::new(module, resolved, limits);
     solver.solve()
 }
 
@@ -78,7 +94,7 @@ pub fn solve_module_parallel(
 pub fn run_module_tests(module: &HirModule) -> Result<Vec<TestOutcome>, Vec<Diagnostic>> {
     let mut outcomes = Vec::with_capacity(module.tests.len());
     for test in &module.tests {
-        let mut solver = Solver::new(module, 1);
+        let mut solver = Solver::new(module, 1, SolverLimits::default());
         match solver.solve_block_as_entry(&test.body) {
             Ok(res) => {
                 let passed = !res.timelines.is_empty();
@@ -134,12 +150,13 @@ struct Solver<'a> {
     next_closure_id: std::cell::Cell<u64>,
     next_timeline_id: u64,
     threads: usize,
+    limits: SolverLimits,
     pruned: Vec<PrunedBranch>,
     converged: Vec<ConvergedBranch>,
 }
 
 impl<'a> Solver<'a> {
-    fn new(module: &'a HirModule, threads: usize) -> Self {
+    fn new(module: &'a HirModule, threads: usize, limits: SolverLimits) -> Self {
         let mut branches = BTreeMap::new();
         for b in &module.branches {
             branches.insert(b.name.clone(), b);
@@ -165,9 +182,37 @@ impl<'a> Solver<'a> {
             next_closure_id: std::cell::Cell::new(1),
             next_timeline_id: 1,
             threads: threads.max(1),
+            limits,
             pruned: Vec::new(),
             converged: Vec::new(),
         }
+    }
+
+    fn enforce_limits(&self, active: &[Timeline]) -> Result<(), Vec<Diagnostic>> {
+        if let Some(max_tl) = self.limits.max_timelines {
+            if active.len() > max_tl {
+                return Err(vec![Diagnostic::error(
+                    format!(
+                        "Solver budget exceeded: {} active timelines exceeds --max-timelines {}",
+                        active.len(),
+                        max_tl
+                    ),
+                    Span::default(),
+                )]);
+            }
+        }
+        if let Some(max_t) = self.limits.max_ticks {
+            if let Some(tl) = active.iter().find(|t| t.current_tick > max_t) {
+                return Err(vec![Diagnostic::error(
+                    format!(
+                        "Solver budget exceeded: timeline #{:02} reached t={} (> --max-ticks {})",
+                        tl.id.0, tl.current_tick, max_t
+                    ),
+                    Span::default(),
+                )]);
+            }
+        }
+        Ok(())
     }
 
     fn alloc_timeline_id(&mut self) -> TimelineId {
@@ -233,6 +278,7 @@ impl<'a> Solver<'a> {
                     next_closure_id: std::cell::Cell::new(1),
                     next_timeline_id: 1,
                     threads: 1,
+                    limits: self.limits,
                     pruned: Vec::new(),
                     converged: Vec::new(),
                 };
@@ -338,6 +384,7 @@ impl<'a> Solver<'a> {
         let saved = locals.clone();
         for stmt in &block.stmts {
             active = self.exec_stmt(stmt, active, locals)?;
+            self.enforce_limits(&active)?;
         }
         *locals = saved;
         Ok(active)
@@ -378,6 +425,7 @@ impl<'a> Solver<'a> {
                             next_closure_id: std::cell::Cell::new(1),
                             next_timeline_id: 1,
                             threads: 1,
+                            limits: self.limits,
                             pruned: Vec::new(),
                             converged: Vec::new(),
                         };
@@ -436,6 +484,7 @@ impl<'a> Solver<'a> {
                             next_closure_id: std::cell::Cell::new(1),
                             next_timeline_id: 1,
                             threads: 1,
+                            limits: self.limits,
                             pruned: Vec::new(),
                             converged: Vec::new(),
                         };
@@ -560,6 +609,7 @@ impl<'a> Solver<'a> {
                                     next_closure_id: std::cell::Cell::new(1),
                                     next_timeline_id: base_id + (i as u64) * slots_per_parent,
                                     threads: 1,
+                                    limits: self.limits,
                                     pruned: Vec::new(),
                                     converged: Vec::new(),
                                 };
@@ -2719,5 +2769,45 @@ test associated_fn {
         let outcomes = run_module_tests(&h).unwrap();
         assert_eq!(outcomes.len(), 1);
         assert!(outcomes[0].passed, "{:?}", outcomes[0].error);
+    }
+
+    #[test]
+    fn test_solver_v079_resource_budgets() {
+        let src = r#"
+state X(t) : Int = 0
+branch step(d: Int) {
+  commit ~> X(t + 1) = X(t) + d
+  revert ~> X(t + 1) = X(t)
+}
+fn main() {
+  step(1)
+  step(1)
+  step(1)
+}
+"#;
+        let p = parse_file(FileId::new(0), src);
+        let h = lower_module(p.module).unwrap();
+
+        let err_tl = solve_module_with_limits(
+            &h,
+            1,
+            SolverLimits {
+                max_timelines: Some(4),
+                max_ticks: None,
+            },
+        )
+        .unwrap_err();
+        assert!(err_tl[0].message.contains("--max-timelines"));
+
+        let err_tk = solve_module_with_limits(
+            &h,
+            1,
+            SolverLimits {
+                max_timelines: None,
+                max_ticks: Some(2),
+            },
+        )
+        .unwrap_err();
+        assert!(err_tk[0].message.contains("--max-ticks"));
     }
 }

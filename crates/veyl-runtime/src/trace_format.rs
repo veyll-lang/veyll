@@ -93,4 +93,148 @@ impl VylTrace {
         }
         Ok(verified_ticks)
     }
+
+    /// Compare two `.vyltrace` bundles and locate the first diverging timeline and tick.
+    pub fn diff(&self, other: &VylTrace) -> TraceDiff {
+        let max_tl = self.timelines.len().max(other.timelines.len());
+        for idx in 0..max_tl {
+            match (self.timelines.get(idx), other.timelines.get(idx)) {
+                (Some(l), Some(r)) => {
+                    if l.id != r.id {
+                        return TraceDiff {
+                            identical: false,
+                            first_diverging_timeline: Some(l.id.min(r.id)),
+                            first_diverging_tick: Some(0),
+                            left_hash: l.final_hash.clone(),
+                            right_hash: r.final_hash.clone(),
+                        };
+                    }
+                    let max_t = l.ticks.len().max(r.ticks.len());
+                    for t_idx in 0..max_t {
+                        match (l.ticks.get(t_idx), r.ticks.get(t_idx)) {
+                            (Some(lt), Some(rt)) => {
+                                if lt.root_hash != rt.root_hash || lt.tick != rt.tick {
+                                    return TraceDiff {
+                                        identical: false,
+                                        first_diverging_timeline: Some(l.id),
+                                        first_diverging_tick: Some(lt.tick),
+                                        left_hash: lt.root_hash.clone(),
+                                        right_hash: rt.root_hash.clone(),
+                                    };
+                                }
+                            }
+                            (Some(lt), None) => {
+                                return TraceDiff {
+                                    identical: false,
+                                    first_diverging_timeline: Some(l.id),
+                                    first_diverging_tick: Some(lt.tick),
+                                    left_hash: lt.root_hash.clone(),
+                                    right_hash: "<missing>".to_string(),
+                                };
+                            }
+                            (None, Some(rt)) => {
+                                return TraceDiff {
+                                    identical: false,
+                                    first_diverging_timeline: Some(r.id),
+                                    first_diverging_tick: Some(rt.tick),
+                                    left_hash: "<missing>".to_string(),
+                                    right_hash: rt.root_hash.clone(),
+                                };
+                            }
+                            (None, None) => {}
+                        }
+                    }
+                }
+                (Some(l), None) => {
+                    return TraceDiff {
+                        identical: false,
+                        first_diverging_timeline: Some(l.id),
+                        first_diverging_tick: Some(0),
+                        left_hash: l.final_hash.clone(),
+                        right_hash: "<missing>".to_string(),
+                    };
+                }
+                (None, Some(r)) => {
+                    return TraceDiff {
+                        identical: false,
+                        first_diverging_timeline: Some(r.id),
+                        first_diverging_tick: Some(0),
+                        left_hash: "<missing>".to_string(),
+                        right_hash: r.final_hash.clone(),
+                    };
+                }
+                (None, None) => {}
+            }
+        }
+        TraceDiff {
+            identical: true,
+            first_diverging_timeline: None,
+            first_diverging_tick: None,
+            left_hash: self
+                .timelines
+                .first()
+                .map(|t| t.final_hash.clone())
+                .unwrap_or_default(),
+            right_hash: other
+                .timelines
+                .first()
+                .map(|t| t.final_hash.clone())
+                .unwrap_or_default(),
+        }
+    }
+}
+
+/// Result of diffing two `.vyltrace` bundles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TraceDiff {
+    pub identical: bool,
+    pub first_diverging_timeline: Option<u64>,
+    pub first_diverging_tick: Option<i64>,
+    pub left_hash: String,
+    pub right_hash: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_vyltrace_diff_identical_and_diverging() {
+        let t1 = VylTrace {
+            schema_version: "0.3".to_string(),
+            source_file: "a.vyl".to_string(),
+            canonical_float_mode: "ieee754-canonical".to_string(),
+            timelines: vec![TraceTimeline {
+                id: 1,
+                max_tick: 1,
+                final_hash: "0xbb".to_string(),
+                ticks: vec![
+                    TraceTick {
+                        tick: 0,
+                        root_hash: "0xaa".to_string(),
+                        values: BTreeMap::new(),
+                        branch_event: None,
+                    },
+                    TraceTick {
+                        tick: 1,
+                        root_hash: "0xbb".to_string(),
+                        values: BTreeMap::new(),
+                        branch_event: None,
+                    },
+                ],
+            }],
+            pruned: vec![],
+            converged: vec![],
+        };
+        assert!(t1.diff(&t1).identical);
+
+        let mut t2 = t1.clone();
+        t2.timelines[0].ticks[1].root_hash = "0xcc".to_string();
+        let d = t1.diff(&t2);
+        assert!(!d.identical);
+        assert_eq!(d.first_diverging_timeline, Some(1));
+        assert_eq!(d.first_diverging_tick, Some(1));
+        assert_eq!(d.left_hash, "0xbb");
+        assert_eq!(d.right_hash, "0xcc");
+    }
 }
