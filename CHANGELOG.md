@@ -22,6 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.8.3] — 2026-12-26
+
+### Added
+- **`std::graph` (`std/graph.vyl`)**: Added deterministic directed graph representation (`Graph`, `graph_new`, `graph_add_node`, `graph_add_edge`, `graph_nodes`, `graph_neighbors`, `graph_has_edge`, `graph_out_degree`, `graph_in_degree`, `graph_bfs_reachable`, `graph_has_path`, `graph_topo_sort`) with Kahn's topological sort and cycle detection, plus tests in `std/tests/graph.vyltest`.
+
+---
+
 ## [0.8.2] — 2026-12-26
 
 ### Added

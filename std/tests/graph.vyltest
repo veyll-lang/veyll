@@ -1,0 +1,53 @@
+use std::graph
+
+test graph_nodes_edges_and_degrees {
+  let g = graph_new()
+  let g = graph_add_edge(g, "a", "b")
+  let g = graph_add_edge(g, "a", "c")
+  let g = graph_add_edge(g, "b", "d")
+  let g = graph_add_edge(g, "c", "d")
+  let g = graph_add_edge(g, "a", "b") // duplicate edge ignored
+
+  assert(graph_nodes(g).len() == 4)
+  assert(graph_has_edge(g, "a", "b"))
+  assert(!graph_has_edge(g, "b", "a"))
+  assert(graph_out_degree(g, "a") == 2)
+  assert(graph_in_degree(g, "d") == 2)
+  assert(graph_in_degree(g, "a") == 0)
+}
+
+test graph_bfs_and_reachability {
+  let g = graph_new()
+  let g = graph_add_edge(g, "start", "mid")
+  let g = graph_add_edge(g, "mid", "end")
+  let g = graph_add_node(g, "isolated")
+
+  let reach = graph_bfs_reachable(g, "start")
+  assert(reach.len() == 3)
+  assert(graph_has_path(g, "start", "end"))
+  assert(!graph_has_path(g, "start", "isolated"))
+  assert(!graph_has_path(g, "end", "start"))
+}
+
+test graph_topo_sort_dag_and_cycle {
+  let dag = graph_new()
+  let dag = graph_add_edge(dag, "compile", "link")
+  let dag = graph_add_edge(dag, "parse", "compile")
+  let dag = graph_add_edge(dag, "lex", "parse")
+
+  let ok_order = match graph_topo_sort(dag) {
+    Result::Ok(order) => {
+      assert(order.len() == 4)
+      assert(order[0] == "lex")
+      assert(order[1] == "parse")
+      assert(order[2] == "compile")
+      assert(order[3] == "link")
+      true
+    },
+    Result::Err(_) => false,
+  }
+  assert(ok_order)
+
+  let cyclic = graph_add_edge(dag, "link", "lex")
+  assert(graph_topo_sort(cyclic).is_err())
+}

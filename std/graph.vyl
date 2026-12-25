@@ -1,0 +1,158 @@
+#![no_prelude]
+/// Veyll `std::graph` — Deterministic directed graphs, BFS reachability, and Kahn's topological sort.
+
+use std::collections
+
+// ── Directed Graph ────────────────────────────────────────────────────────
+
+/// Deterministic directed graph backed by `Map<String, List<String>>` adjacency lists.
+pub struct Graph {
+  adj: Map<String, List<String>>,
+}
+
+/// Create an empty directed graph.
+pub fn graph_new() : Graph {
+  return Graph { adj: map_empty() }
+}
+
+fn contains_str(xs: List<String>, target: String) : Bool {
+  let n = xs.len()
+  for i in 0..n {
+    if xs[i] == target {
+      return true
+    }
+  }
+  return false
+}
+
+/// Add a node to the graph if not already present.
+pub fn graph_add_node(g: Graph, node: String) : Graph {
+  if map_has_key(g.adj, node) {
+    return g
+  }
+  let empty : List<String> = []
+  return Graph { adj: map_insert(g.adj, node, empty) }
+}
+
+/// Add a directed edge `from -> to` (creating missing nodes if needed; deduplicated).
+pub fn graph_add_edge(g: Graph, from: String, to: String) : Graph {
+  let g1 = graph_add_node(graph_add_node(g, from), to)
+  let existing = graph_neighbors(g1, from)
+  if contains_str(existing, to) {
+    return g1
+  }
+  let updated = list_push(existing, to)
+  return Graph { adj: map_insert(g1.adj, from, updated) }
+}
+
+/// Return all nodes in deterministic sorted order.
+pub fn graph_nodes(g: Graph) : List<String> {
+  return map_keys(g.adj)
+}
+
+/// Return the outgoing neighbor list for `node` (empty list if absent).
+pub fn graph_neighbors(g: Graph, node: String) : List<String> {
+  return match map_lookup(g.adj, node) {
+    Option::Some(ns) => ns,
+    Option::None => [],
+  }
+}
+
+/// Return `true` if the directed edge `from -> to` exists.
+pub fn graph_has_edge(g: Graph, from: String, to: String) : Bool {
+  return contains_str(graph_neighbors(g, from), to)
+}
+
+/// Return the out-degree of `node`.
+pub fn graph_out_degree(g: Graph, node: String) : Int {
+  return graph_neighbors(g, node).len()
+}
+
+/// Return the in-degree of `node`.
+pub fn graph_in_degree(g: Graph, node: String) : Int {
+  let nodes = graph_nodes(g)
+  let count = 0
+  let n = nodes.len()
+  for i in 0..n {
+    if graph_has_edge(g, nodes[i], node) {
+      let count = count + 1
+    }
+  }
+  return count
+}
+
+/// Return all nodes reachable from `start` in deterministic BFS order.
+pub fn graph_bfs_reachable(g: Graph, start: String) : List<String> {
+  if !map_has_key(g.adj, start) {
+    return []
+  }
+  let visited : List<String> = [start]
+  let queue : List<String> = [start]
+  let head = 0
+  for step in 0..10000 {
+    if head >= queue.len() {
+      return visited
+    }
+    let curr = queue[head]
+    let head = head + 1
+    let ns = graph_neighbors(g, curr)
+    let m = ns.len()
+    for j in 0..m {
+      let nxt = ns[j]
+      if !contains_str(visited, nxt) {
+        let visited = list_push(visited, nxt)
+        let queue = list_push(queue, nxt)
+      }
+    }
+  }
+  return visited
+}
+
+/// Return `true` if there is a directed path from `from` to `to`.
+pub fn graph_has_path(g: Graph, from: String, to: String) : Bool {
+  return contains_str(graph_bfs_reachable(g, from), to)
+}
+
+/// Compute a deterministic topological ordering using Kahn's algorithm, or `Err` on a cycle.
+pub fn graph_topo_sort(g: Graph) : Result<List<String>, String> {
+  let nodes = graph_nodes(g)
+  let n = nodes.len()
+  let indeg : Map<String, Int> = map_empty()
+  for i in 0..n {
+    let u = nodes[i]
+    let indeg = map_insert(indeg, u, graph_in_degree(g, u))
+  }
+
+  let queue : List<String> = []
+  for i in 0..n {
+    let u = nodes[i]
+    if map_get_or_int(indeg, u, 0) == 0 {
+      let queue = list_push(queue, u)
+    }
+  }
+
+  let order : List<String> = []
+  let head = 0
+  for step in 0..10000 {
+    if head >= queue.len() {
+      if order.len() != n {
+        return Result::Err("Cycle detected in directed graph")
+      }
+      return Result::Ok(order)
+    }
+    let u = queue[head]
+    let head = head + 1
+    let order = list_push(order, u)
+    let ns = graph_neighbors(g, u)
+    let m = ns.len()
+    for j in 0..m {
+      let v = ns[j]
+      let d = map_get_or_int(indeg, v, 0) - 1
+      let indeg = map_insert(indeg, v, d)
+      if d == 0 {
+        let queue = list_push(queue, v)
+      }
+    }
+  }
+  return Result::Err("Graph exceeded topological sort iteration limit")
+}
