@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.27] — 2026-12-23
+
+Standard library quality gates, `examples/protocol_fsm.vyl`, `veyl doc` verification, and deterministic replay checks for `time`, `temporal`, `hash`, and `state_machine`.
+
+### Added
+- **Examples (`examples/protocol_fsm.vyl`):**
+  - Added causal protocol example combining `std::time`, `std::temporal`, `std::hash`, and `std::state_machine` with temporal constraints and reversible transitions.
+- **Quality Gates (`crates/veyl/tests/integration.rs`):**
+  - Added `test_std_time_temporal_hash_fsm_quality_gates` verifying `veyl check`, `veyl doc --format md`, all `.vyltest` suites (`time`, `temporal`, `hash`, `state_machine`), and byte-identical double-run replay on `examples/protocol_fsm.vyl`.
+- **Documentation (`std/PLAN.md`, `std/core.vyl`):**
+  - Updated `std/PLAN.md` completion status (`v0.5.21`–`v0.5.27`) and bumped `VEYLL_PATCH` to `27`.
+
+---
+
 ## [0.5.26] — 2026-12-23
 
 Reversible finite state machines in `std::state_machine`.

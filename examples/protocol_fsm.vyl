@@ -1,0 +1,53 @@
+/// Veyll `examples/protocol_fsm.vyl` — Causal protocol state machine with temporal invariants and BLAKE3 trace hashing.
+
+use std::time
+use std::temporal
+use std::hash
+use std::state_machine
+
+state Phase(t) : Int = 0
+state CommittedCount(t) : Int = 0
+
+constraint ValidPhase {
+  forall t: Phase(t) >= 0 && Phase(t) <= 2
+}
+
+constraint MonotonicCommits {
+  forall t: CommittedCount(t) >= 0
+}
+
+branch advance_protocol(delta: Int) {
+  commit ~> Phase(t + 1) = Phase(t) + 1
+  commit ~> CommittedCount(t + 1) = CommittedCount(t) + delta
+  revert ~> Phase(t + 1) = Phase(t)
+  revert ~> CommittedCount(t + 1) = CommittedCount(t)
+}
+
+fn main() {
+  advance_protocol(1)
+  advance_protocol(1)
+}
+
+test protocol_fsm_time_hash_temporal {
+  let rules = [
+    rule_new("Idle", "propose", "Proposed"),
+    rule_new("Proposed", "commit", "Committed")
+  ]
+  let m0 = fsm_new("Idle", rules)
+  let m1 = match fsm_step(m0, "propose") {
+    Result::Ok(m) => m,
+    Result::Err(_) => m0,
+  }
+  assert fsm_state(m1) == "Proposed"
+
+  let c0 = lamport_tick(lamport_new())
+  let c1 = lamport_merge(c0, 5)
+  assert lamport_happens_before(c0, c1)
+
+  let trace = [0, 1, 2, 2]
+  assert monotonic_inc(trace)
+  assert stable_for(trace, 2)
+
+  let digest = blake3_str(fsm_state(m1))
+  assert digest.len() == 66
+}
