@@ -240,3 +240,35 @@ pub fn iter_flatten<T>(nested: List<List<T>>) : List<T> {
   }
   return out
 }
+
+/// Take leading elements from `xs` while `pred(elem)` holds.
+pub fn iter_take_while<T>(xs: List<T>, pred: Fn) : List<T> {
+  let out : List<T> = []
+  let taking = true
+  let n = xs.len()
+  for i in 0..n {
+    if taking {
+      if pred(xs[i]) {
+        let out = push(out, xs[i])
+      } else {
+        let taking = false
+      }
+    }
+  }
+  return out
+}
+
+/// Partition `xs` into `(matching, non_matching)` preserving original relative order.
+pub fn iter_partition<T>(xs: List<T>, pred: Fn) : (List<T>, List<T>) {
+  let yes : List<T> = []
+  let no : List<T> = []
+  let n = xs.len()
+  for i in 0..n {
+    if pred(xs[i]) {
+      let yes = push(yes, xs[i])
+    } else {
+      let no = push(no, xs[i])
+    }
+  }
+  return (yes, no)
+}

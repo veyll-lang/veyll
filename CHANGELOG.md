@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.7.10] — 2026-12-25
+
+### Added
+- **`std::fmt`, `std::string` & `std::iter` Combinators** (`std/fmt.vyl`, `std/string.vyl`, `std/iter.vyl`): Added `int_to_bin`/`fmt_bin`/`fmt_hex`, `str_pad_left`/`str_pad_right`/`str_lines`/`str_split_whitespace`, and `iter_take_while`/`iter_partition`.
+
+---
+
 ## [0.7.9] — 2026-12-25
 
 ### Added

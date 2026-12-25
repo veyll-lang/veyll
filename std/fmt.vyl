@@ -80,3 +80,32 @@ pub fn format_tick(tick: Int) : String {
 pub fn format_timeline_id(id: Int) : String {
   return "#" + pad_left(id.to_string(), 2, "0")
 }
+
+/// Format a signed 64-bit integer as `0b`-prefixed binary (`0b0` for zero).
+pub fn int_to_bin(n: Int) : String {
+  if n == 0 {
+    return "0b0"
+  }
+  let neg = n < 0
+  let v = if neg { -n } else { n }
+  let bits = ""
+  while v > 0 {
+    let bit = if (v % 2) == 1 { "1" } else { "0" }
+    let bits = bit + bits
+    let v = v / 2
+  }
+  if neg {
+    return "-0b" + bits
+  }
+  return "0b" + bits
+}
+
+/// Format `n` as `0x`-prefixed lowercase hexadecimal.
+pub fn fmt_hex(n: Int) : String {
+  return int_to_hex(n)
+}
+
+/// Format `n` as `0b`-prefixed binary.
+pub fn fmt_bin(n: Int) : String {
+  return int_to_bin(n)
+}

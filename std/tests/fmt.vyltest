@@ -22,3 +22,10 @@ test fmt_accessibility_markers {
   assert format_branched("CONVERGED") == "▲ CONVERGED"
   assert format_violated("PRUNED") == "✕ PRUNED"
 }
+
+test fmt_binary_and_hex_helpers {
+  assert fmt_bin(0) == "0b0"
+  assert fmt_bin(10) == "0b1010"
+  assert fmt_bin(-5) == "-0b101"
+  assert fmt_hex(255) == "0xff"
+}

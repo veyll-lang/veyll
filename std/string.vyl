@@ -96,3 +96,63 @@ pub fn parse_int_or(s: String, fallback: Int) : Int {
     Result::Err(_) => fallback,
   }
 }
+
+/// Pad `s` on the left with `pad` until `str_chars_count >= width`.
+pub fn str_pad_left(s: String, width: Int, pad: String) : String {
+  let len = str_chars_count(s)
+  if len >= width || pad == "" {
+    return s
+  }
+  let need = width - len
+  let prefix = ""
+  for i in 0..need {
+    let prefix = prefix + pad
+  }
+  return prefix + s
+}
+
+/// Pad `s` on the right with `pad` until `str_chars_count >= width`.
+pub fn str_pad_right(s: String, width: Int, pad: String) : String {
+  let len = str_chars_count(s)
+  if len >= width || pad == "" {
+    return s
+  }
+  let need = width - len
+  let suffix = ""
+  for i in 0..need {
+    let suffix = suffix + pad
+  }
+  return s + suffix
+}
+
+/// Split `s` into lines on `"\n"`, stripping a trailing `"\r"` if present.
+pub fn str_lines(s: String) : List<String> {
+  let raw = str_split(s, "\n")
+  let out : List<String> = []
+  let n = raw.len()
+  for i in 0..n {
+    let line = raw[i]
+    let ln = line.len()
+    let cleaned = if ln > 0 && str_ends_with(line, "\r") {
+      str_slice_chars(line, 0, str_chars_count(line) - 1)
+    } else {
+      line
+    }
+    let out = push(out, cleaned)
+  }
+  return out
+}
+
+/// Split `s` on spaces and tabs, omitting empty segments.
+pub fn str_split_whitespace(s: String) : List<String> {
+  let norm = str_replace(str_replace(str_replace(s, "\t", " "), "\n", " "), "\r", " ")
+  let raw = str_split(norm, " ")
+  let out : List<String> = []
+  let n = raw.len()
+  for i in 0..n {
+    if raw[i] != "" {
+      let out = push(out, raw[i])
+    }
+  }
+  return out
+}

@@ -56,3 +56,20 @@ test string_parsers {
   assert !is_ascii_digits("-12")
   assert !is_ascii_digits("")
 }
+
+test string_padding_lines_and_whitespace {
+  assert str_pad_left("7", 3, "0") == "007"
+  assert str_pad_right("hi", 4, "_") == "hi__"
+
+  let lines = str_lines("a\r\nb\nc")
+  assert lines.len() == 3
+  assert lines[0] == "a"
+  assert lines[1] == "b"
+  assert lines[2] == "c"
+
+  let words = str_split_whitespace("  veyll\t temporal \n solver ")
+  assert words.len() == 3
+  assert words[0] == "veyll"
+  assert words[1] == "temporal"
+  assert words[2] == "solver"
+}
