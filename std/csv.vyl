@@ -1,0 +1,90 @@
+#![no_prelude]
+/// Veyll `std::csv` — Deterministic RFC-4180 CSV parser and formatter.
+
+use std::collections
+use std::string
+
+/// Parse a single CSV line into a `List<String>`, respecting quoted fields and `""` escapes.
+pub fn csv_parse_row(line: String) : List<String> {
+  let n = str_chars_count(line)
+  let fields : List<String> = []
+  let curr = ""
+  let in_quotes = false
+  let skip_next = false
+
+  for i in 0..n {
+    if skip_next {
+      let skip_next = false
+    } else {
+      let ch = str_slice_chars(line, i, i + 1)
+      if in_quotes {
+        if ch == "\"" {
+          if i + 1 < n && str_slice_chars(line, i + 1, i + 2) == "\"" {
+            let curr = curr + "\""
+            let skip_next = true
+          } else {
+            let in_quotes = false
+          }
+        } else {
+          let curr = curr + ch
+        }
+      } else {
+        if ch == "\"" {
+          let in_quotes = true
+        } else if ch == "," {
+          let fields = list_push(fields, curr)
+          let curr = ""
+        } else if ch != "\r" {
+          let curr = curr + ch
+        }
+      }
+    }
+  }
+  return list_push(fields, curr)
+}
+
+/// Parse multi-line CSV text into a `List<List<String>>` table.
+pub fn csv_parse(text: String) : List<List<String>> {
+  let lines = str_split(text, "\n")
+  let rows : List<List<String>> = []
+  let n = lines.len()
+  for i in 0..n {
+    let line = lines[i]
+    if !(i == n - 1 && line == "") {
+      let rows = list_push(rows, csv_parse_row(line))
+    }
+  }
+  return rows
+}
+
+fn csv_escape_field(field: String) : String {
+  let needs_quotes = str_contains(field, ",")
+    || str_contains(field, "\"")
+    || str_contains(field, "\n")
+    || str_contains(field, "\r")
+  if !needs_quotes {
+    return field
+  }
+  let escaped = str_replace(field, "\"", "\"\"")
+  return "\"" + escaped + "\""
+}
+
+/// Format a `List<String>` row into a single RFC-4180 CSV line.
+pub fn csv_format_row(fields: List<String>) : String {
+  let out : List<String> = []
+  let n = fields.len()
+  for i in 0..n {
+    let out = list_push(out, csv_escape_field(fields[i]))
+  }
+  return str_join(out, ",")
+}
+
+/// Format a `List<List<String>>` table into multi-line RFC-4180 CSV text.
+pub fn csv_format(rows: List<List<String>>) : String {
+  let out : List<String> = []
+  let n = rows.len()
+  for i in 0..n {
+    let out = list_push(out, csv_format_row(rows[i]))
+  }
+  return str_join(out, "\n")
+}

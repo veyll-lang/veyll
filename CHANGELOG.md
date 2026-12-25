@@ -22,6 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.8.4] — 2026-12-26
+
+### Added
+- **`std::encoding` (`std/encoding.vyl`)**: Added deterministic lowercase hex (`hex_encode`, `hex_decode`) and RFC 4648 Base64 (`base64_encode`, `base64_decode`) codecs backed by pure-Rust `veyl.enc.*` solver intrinsics, plus tests in `std/tests/encoding.vyltest`.
+- **`std::csv` (`std/csv.vyl`)**: Added RFC-4180 CSV parser and formatter (`csv_parse_row`, `csv_parse`, `csv_format_row`, `csv_format`) with quoted field and `""` escape support, plus tests in `std/tests/csv.vyltest`.
+
+---
+
 ## [0.8.3] — 2026-12-26
 
 ### Added

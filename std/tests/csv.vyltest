@@ -1,0 +1,21 @@
+use std::csv
+
+test csv_parse_row_quoted_and_escaped {
+  let row = csv_parse_row("alice,42,\"hello, world\",\"a \"\"quote\"\"\"")
+  assert(row.len() == 4)
+  assert(row[0] == "alice")
+  assert(row[1] == "42")
+  assert(row[2] == "hello, world")
+  assert(row[3] == "a \"quote\"")
+}
+
+test csv_parse_and_format_roundtrip {
+  let raw = "name,role\nalice,\"lead, dev\"\nbob,ops\n"
+  let table = csv_parse(raw)
+  assert(table.len() == 3)
+  assert(table[1][1] == "lead, dev")
+  assert(table[2][0] == "bob")
+
+  let formatted = csv_format(table)
+  assert(formatted == "name,role\nalice,\"lead, dev\"\nbob,ops")
+}

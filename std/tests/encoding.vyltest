@@ -1,0 +1,37 @@
+use std::encoding
+
+test hex_roundtrip_and_errors {
+  let encoded = hex_encode("Veyll")
+  assert(encoded == "5665796c6c")
+
+  let ok_dec = match hex_decode(encoded) {
+    Result::Ok(s) => s == "Veyll",
+    Result::Err(_) => false,
+  }
+  assert(ok_dec)
+
+  let ok_prefixed = match hex_decode("0x5665796c6c") {
+    Result::Ok(s) => s == "Veyll",
+    Result::Err(_) => false,
+  }
+  assert(ok_prefixed)
+
+  assert(hex_decode("zz").is_err())
+}
+
+test base64_roundtrip_and_rfc4648_vectors {
+  assert(base64_encode("") == "")
+  assert(base64_encode("f") == "Zg==")
+  assert(base64_encode("fo") == "Zm8=")
+  assert(base64_encode("foo") == "Zm9v")
+  assert(base64_encode("foobar") == "Zm9vYmFy")
+
+  let ok_dec = match base64_decode("Zm9vYmFy") {
+    Result::Ok(s) => s == "foobar",
+    Result::Err(_) => false,
+  }
+  assert(ok_dec)
+
+  assert(base64_decode("abc").is_err())
+  assert(base64_decode("ab!d").is_err())
+}

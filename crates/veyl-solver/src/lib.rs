@@ -2152,6 +2152,103 @@ impl<'a> Solver<'a> {
                 }
                 _ => Err(vec![Diagnostic::error("veyl.crypto.verify expects (String, String, String)", span)]),
             },
+            "veyl.enc.hex_encode" => match args.first() {
+                Some(StateValue::String(s)) => Ok(StateValue::String(hex::encode(s.as_bytes()))),
+                _ => Err(vec![Diagnostic::error("veyl.enc.hex_encode expects String", span)]),
+            },
+            "veyl.enc.hex_decode" => match args.first() {
+                Some(StateValue::String(s)) => {
+                    let raw = s.strip_prefix("0x").unwrap_or(s);
+                    match hex::decode(raw) {
+                        Ok(bytes) => match String::from_utf8(bytes) {
+                            Ok(decoded) => Ok(res_ok(StateValue::String(decoded))),
+                            Err(e) => Ok(res_err(&format!("invalid UTF-8 in hex decode: {}", e))),
+                        },
+                        Err(e) => Ok(res_err(&format!("invalid hex: {}", e))),
+                    }
+                }
+                _ => Err(vec![Diagnostic::error("veyl.enc.hex_decode expects String", span)]),
+            },
+            "veyl.enc.base64_encode" => match args.first() {
+                Some(StateValue::String(s)) => {
+                    const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+                    let bytes = s.as_bytes();
+                    let mut out = String::with_capacity(((bytes.len() + 2) / 3) * 4);
+                    let mut i = 0;
+                    while i < bytes.len() {
+                        let b0 = bytes[i] as u32;
+                        let b1 = if i + 1 < bytes.len() { bytes[i + 1] as u32 } else { 0 };
+                        let b2 = if i + 2 < bytes.len() { bytes[i + 2] as u32 } else { 0 };
+                        let n = (b0 << 16) | (b1 << 8) | b2;
+                        out.push(B64[((n >> 18) & 0x3f) as usize] as char);
+                        out.push(B64[((n >> 12) & 0x3f) as usize] as char);
+                        if i + 1 < bytes.len() {
+                            out.push(B64[((n >> 6) & 0x3f) as usize] as char);
+                        } else {
+                            out.push('=');
+                        }
+                        if i + 2 < bytes.len() {
+                            out.push(B64[(n & 0x3f) as usize] as char);
+                        } else {
+                            out.push('=');
+                        }
+                        i += 3;
+                    }
+                    Ok(StateValue::String(out))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.enc.base64_encode expects String", span)]),
+            },
+            "veyl.enc.base64_decode" => match args.first() {
+                Some(StateValue::String(s)) => {
+                    fn b64_val(b: u8) -> Option<u32> {
+                        match b {
+                            b'A'..=b'Z' => Some((b - b'A') as u32),
+                            b'a'..=b'z' => Some((b - b'a' + 26) as u32),
+                            b'0'..=b'9' => Some((b - b'0' + 52) as u32),
+                            b'+' => Some(62),
+                            b'/' => Some(63),
+                            _ => None,
+                        }
+                    }
+                    let raw = s.as_bytes();
+                    if raw.len() % 4 != 0 {
+                        return Ok(res_err("invalid base64 length"));
+                    }
+                    let mut out = Vec::with_capacity((raw.len() / 4) * 3);
+                    let mut ok = true;
+                    let mut i = 0;
+                    while i < raw.len() {
+                        let c0 = raw[i];
+                        let c1 = raw[i + 1];
+                        let c2 = raw[i + 2];
+                        let c3 = raw[i + 3];
+                        let (Some(v0), Some(v1)) = (b64_val(c0), b64_val(c1)) else {
+                            ok = false;
+                            break;
+                        };
+                        let v2 = if c2 == b'=' { 0 } else { match b64_val(c2) { Some(v) => v, None => { ok = false; break; } } };
+                        let v3 = if c3 == b'=' { 0 } else { match b64_val(c3) { Some(v) => v, None => { ok = false; break; } } };
+                        let n = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
+                        out.push(((n >> 16) & 0xff) as u8);
+                        if c2 != b'=' {
+                            out.push(((n >> 8) & 0xff) as u8);
+                        }
+                        if c3 != b'=' {
+                            out.push((n & 0xff) as u8);
+                        }
+                        i += 4;
+                    }
+                    if !ok {
+                        Ok(res_err("invalid base64 character"))
+                    } else {
+                        match String::from_utf8(out) {
+                            Ok(decoded) => Ok(res_ok(StateValue::String(decoded))),
+                            Err(e) => Ok(res_err(&format!("invalid UTF-8 in base64 decode: {}", e))),
+                        }
+                    }
+                }
+                _ => Err(vec![Diagnostic::error("veyl.enc.base64_decode expects String", span)]),
+            },
             _ => Err(vec![Diagnostic::error(
                 format!("Unknown intrinsic '{}'", name),
                 span,
