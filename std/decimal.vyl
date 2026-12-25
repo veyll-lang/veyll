@@ -324,3 +324,48 @@ pub fn dec_conserved_sum(before: List<Decimal>, after: List<Decimal>) : Bool {
     Option::None => false,
   }
 }
+
+/// Split `total` proportionally by integer `weights`, preserving exact `total.mantissa` sum.
+pub fn dec_weighted_split(total: Decimal, weights: List<Int>) : List<Decimal> {
+  let n = weights.len()
+  if n == 0 {
+    let empty : List<Decimal> = []
+    return empty
+  }
+  let w_sum = 0
+  for i in 0..n {
+    if weights[i] > 0 {
+      let w_sum = w_sum + weights[i]
+    }
+  }
+  if w_sum == 0 {
+    return dec_split_equal(total, n)
+  }
+  let out : List<Decimal> = []
+  let allocated = 0
+  for i in 0..n {
+    if i + 1 == n {
+      let rem = total.mantissa - allocated
+      let out = list_push(out, Decimal { mantissa: rem, scale: total.scale })
+    } else {
+      let w = if weights[i] > 0 { weights[i] } else { 0 }
+      let share = (total.mantissa * w) / w_sum
+      let allocated = allocated + share
+      let out = list_push(out, Decimal { mantissa: share, scale: total.scale })
+    }
+  }
+  return out
+}
+
+/// Compound `principal` at `bps` basis points per period for `periods` steps using `HalfEven`.
+pub fn dec_compound_bps(principal: Decimal, bps: Int, periods: Int) : Decimal {
+  let cur = principal
+  for i in 0..periods {
+    let interest = match dec_percent_bps(cur, bps, RoundingMode::HalfEven) {
+      Option::Some(v) => v,
+      Option::None => decimal_zero(),
+    }
+    let cur = dec_add(cur, interest)
+  }
+  return cur
+}

@@ -105,3 +105,17 @@ test decimal_splits_bps_and_conservation {
   assert dec_eq(shares[2], decimal_cents(33))
   assert dec_conserved_sum([decimal_cents(100)], shares)
 }
+
+test decimal_weighted_split_and_compounding {
+  let total = decimal_cents(100)
+  let split = dec_weighted_split(total, [1, 2, 1])
+  assert split.len() == 3
+  assert dec_eq(split[0], decimal_cents(25))
+  assert dec_eq(split[1], decimal_cents(50))
+  assert dec_eq(split[2], decimal_cents(25))
+  assert dec_conserved_sum([total], split)
+
+  // Compound $100.00 at 1000 bps (10%) for 2 periods -> $121.00
+  let compounded = dec_compound_bps(decimal_cents(10000), 1000, 2)
+  assert dec_eq(compounded, decimal_cents(12100))
+}

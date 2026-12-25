@@ -1,0 +1,34 @@
+/// Verified Escrow Example — Function Contracts (`requires`/`ensures`/`modifies`) + `std::decimal`.
+
+use std::decimal
+
+state Escrow(t) : Int = 1000
+
+constraint EscrowNonNeg {
+  forall t: Escrow(t) >= 0
+}
+
+fn compute_release(balance: Int, fee_bps: Int) : Int
+  requires balance >= 0
+  requires fee_bps >= 0 && fee_bps <= 10000
+  ensures result >= 0 && result <= balance
+  modifies Escrow
+{
+  let total = decimal_cents(balance)
+  let fee = match dec_percent_bps(total, fee_bps, RoundingMode::HalfEven) {
+    Option::Some(v) => v,
+    Option::None => decimal_zero(),
+  }
+  let net = dec_sub(total, fee)
+  return net.mantissa
+}
+
+branch release(fee_bps: Int) {
+  commit ~> Escrow(t + 1) = compute_release(Escrow(t), fee_bps)
+  revert ~> Escrow(t + 1) = Escrow(t)
+}
+
+fn main() : Int {
+  release(250)
+  return 0
+}

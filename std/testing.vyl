@@ -286,3 +286,46 @@ pub fn check_prop_list_int(
     shrunk_counterexample: shrunk,
   }
 }
+
+/// Assert a contract condition `cond`, returning `true` on success.
+pub fn assert_contract(cond: Bool, label: String) : Bool {
+  assert cond && label != ""
+  return true
+}
+
+/// Seeded temporal property fuzzer: evolves `init` for `steps` ticks using `step_fn(state, input)` and checks `inv_fn(state)`.
+pub fn fuzz_temporal_int(
+  seed: Int,
+  steps: Int,
+  lo: Int,
+  hi: Int,
+  init: Int,
+  step_fn: Fn,
+  inv_fn: Fn
+) : PropResult {
+  let rng = rng_from_seed(seed)
+  let cur = init
+  let passed = true
+  let cases_run = 0
+  let counterexample = 0
+  for t in 0..steps {
+    if passed {
+      let s = rng_next_range(rng, lo, hi)
+      let rng = s[0]
+      let inp = s[1]
+      let cur = step_fn(cur, inp)
+      let cases_run = cases_run + 1
+      if !inv_fn(cur) {
+        let passed = false
+        let counterexample = cur
+      }
+    }
+  }
+  return PropResult {
+    passed: passed,
+    cases_run: cases_run,
+    seed: seed,
+    counterexample: counterexample,
+    shrunk_counterexample: counterexample,
+  }
+}

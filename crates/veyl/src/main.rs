@@ -8,9 +8,9 @@ use veyl_solver::{smt::SmtBackendKind, SolverLimits};
 use veyl_syntax::span::FileId;
 use veylc::{
     bench_file_with_threads, build_file, check_file_with_options, diff_trace_files, doc_file,
-    emit_smt2, format_source, query_cache_clean, query_cache_stats, replay_trace_file,
-    run_file_with_threads, save_trace_file, test_file, trace_file, verify_file, AotArch,
-    AotFormat, BuildTarget, DocFormat,
+    emit_smt2_with_theory, format_source, query_cache_clean, query_cache_stats, replay_trace_file,
+    run_file_with_threads, save_trace_file, test_file, trace_file, verify_file_with_options,
+    AotArch, AotFormat, BuildTarget, DocFormat, SmtTheory,
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -54,6 +54,12 @@ enum Commands {
         /// Emit SMT-LIB2 verification script instead of running check
         #[arg(long)]
         emit_smt2: bool,
+        /// Run Counterexample-Guided Abstraction Refinement (CEGAR) alongside `--verify`
+        #[arg(long)]
+        cegar: bool,
+        /// SMT-LIB2 encoding theory (`standard`, `bv64`, `nra`)
+        #[arg(long, default_value = "standard")]
+        theory: String,
         /// Number of parallel solver worker threads (`0` = auto-detect)
         #[arg(short = 'j', long, default_value = "0")]
         threads: usize,
@@ -222,6 +228,8 @@ fn main() -> Result<()> {
             smt,
             no_cache,
             emit_smt2: do_smt2,
+            cegar,
+            theory,
             threads,
             max_timelines,
             max_ticks,
@@ -233,6 +241,8 @@ fn main() -> Result<()> {
             smt,
             no_cache,
             do_smt2,
+            cegar,
+            theory,
             threads,
             SolverLimits {
                 max_timelines,
@@ -334,11 +344,20 @@ fn cmd_check(
     smt: String,
     no_cache: bool,
     do_smt2: bool,
+    cegar: bool,
+    theory: String,
     threads: usize,
     limits: SolverLimits,
 ) -> Result<()> {
+    let smt_theory = SmtTheory::from_str_opt(&theory).ok_or_else(|| {
+        anyhow::anyhow!(
+            "Invalid --theory '{}': expected standard, bv64, or nra",
+            theory
+        )
+    })?;
+
     if do_smt2 {
-        match emit_smt2(&file) {
+        match emit_smt2_with_theory(&file, smt_theory) {
             Ok(script) => {
                 println!("{}", script);
                 return Ok(());
@@ -351,7 +370,7 @@ fn cmd_check(
         let backend = SmtBackendKind::from_str_opt(&smt).ok_or_else(|| {
             anyhow::anyhow!("Invalid --smt backend '{}': expected auto, z3, cvc5, or builtin", smt)
         })?;
-        match verify_file(&file, backend, !no_cache, json) {
+        match verify_file_with_options(&file, backend, smt_theory, cegar, !no_cache, json) {
             Ok(result) => result.render()?,
             Err(errors) => print_errors_and_exit(&file, errors),
         }

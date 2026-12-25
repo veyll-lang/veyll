@@ -7,6 +7,7 @@ pub use manifest::{
     load_manifest, resolve_manifest, verify_lockfile, write_lockfile, VeylLockfile, VeylManifest,
 };
 pub use veyl_codegen::{AotArch, AotFormat};
+pub use veyl_solver::{cegar::CegarStatus, smt::SmtTheory};
 
 use std::io::Write;
 use std::path::Path;
@@ -25,6 +26,7 @@ use veyl_runtime::{
     Timeline, TimelineId, TimelineVM, VylTrace,
 };
 use veyl_solver::{
+    cegar::verify_module_cegar,
     run_module_tests,
     smt::{verify_module, ProofStatus, SmtBackendKind, SmtLib2Encoder, VerificationReport},
     solve_module, solve_module_parallel, solve_module_with_limits, ConvergedBranch, PrunedBranch,
@@ -51,8 +53,26 @@ pub fn verify_file(
     use_cache: bool,
     json_output: bool,
 ) -> Result<VerifyResult, Vec<Diagnostic>> {
+    verify_file_with_options(path, backend, SmtTheory::Standard, false, use_cache, json_output)
+}
+
+/// Symbolically verify temporal invariants with explicit SMT theory and optional CEGAR pass.
+pub fn verify_file_with_options(
+    path: &Path,
+    backend: SmtBackendKind,
+    theory: SmtTheory,
+    use_cegar: bool,
+    use_cache: bool,
+    json_output: bool,
+) -> Result<VerifyResult, Vec<Diagnostic>> {
     let hir = compile_file(path)?;
-    let report = verify_module(&hir, backend, use_cache)?;
+    let mut report = verify_module(&hir, backend, use_cache)?;
+    if theory != SmtTheory::Standard {
+        report.smt2_bundle = SmtLib2Encoder::encode_module_with_theory(&hir, theory);
+    }
+    if use_cegar {
+        report.cegar_results = verify_module_cegar(&hir, 8);
+    }
     Ok(VerifyResult {
         file_path: path.display().to_string(),
         report,
@@ -62,8 +82,13 @@ pub fn verify_file(
 
 /// Emit the SMT-LIB2 verification script for a `.vyl` file.
 pub fn emit_smt2(path: &Path) -> Result<String, Vec<Diagnostic>> {
+    emit_smt2_with_theory(path, SmtTheory::Standard)
+}
+
+/// Emit the SMT-LIB2 verification script for a `.vyl` file using `theory`.
+pub fn emit_smt2_with_theory(path: &Path, theory: SmtTheory) -> Result<String, Vec<Diagnostic>> {
     let hir = compile_file(path)?;
-    Ok(SmtLib2Encoder::encode_module(&hir))
+    Ok(SmtLib2Encoder::encode_module_with_theory(&hir, theory))
 }
 
 /// Emit MIR (optionally optimized with SMT constraint elision) as JSON.
@@ -322,6 +347,86 @@ impl VerifyResult {
                         StatusMarker::Branched.as_str(),
                         reason
                     )?;
+                }
+            }
+        }
+
+        if !self.report.contract_proofs.is_empty() {
+            writeln!(stdout, "\n  Function contract proofs:")?;
+            for cp in &self.report.contract_proofs {
+                match &cp.status {
+                    ProofStatus::Proved { method } => {
+                        writeln!(
+                            stdout,
+                            "    {} fn `{}`   {} PROVED ({})",
+                            StatusMarker::Satisfied.as_str(),
+                            cp.fn_name,
+                            StatusMarker::Satisfied.as_str(),
+                            method
+                        )?;
+                    }
+                    ProofStatus::Refuted { tick, .. } => {
+                        writeln!(
+                            stdout,
+                            "    {} fn `{}`   {} REFUTED at t={}",
+                            StatusMarker::Violated.as_str(),
+                            cp.fn_name,
+                            StatusMarker::Violated.as_str(),
+                            tick
+                        )?;
+                    }
+                    _ => {
+                        writeln!(
+                            stdout,
+                            "    {} fn `{}`   {} BOUNDED",
+                            StatusMarker::Branched.as_str(),
+                            cp.fn_name,
+                            StatusMarker::Branched.as_str()
+                        )?;
+                    }
+                }
+            }
+        }
+
+        if !self.report.cegar_results.is_empty() {
+            writeln!(stdout, "\n  CEGAR abstraction refinement:")?;
+            for cr in &self.report.cegar_results {
+                match &cr.status {
+                    CegarStatus::Proved {
+                        predicates,
+                        iterations,
+                    } => {
+                        writeln!(
+                            stdout,
+                            "    {} constraint `{}`   PROVED in {} iter(s) ({} predicates)",
+                            StatusMarker::Satisfied.as_str(),
+                            cr.constraint_name,
+                            iterations,
+                            predicates.len()
+                        )?;
+                    }
+                    CegarStatus::Refuted {
+                        tick, iterations, ..
+                    } => {
+                        writeln!(
+                            stdout,
+                            "    {} constraint `{}`   REFUTED at t={:02} ({} iter(s))",
+                            StatusMarker::Violated.as_str(),
+                            cr.constraint_name,
+                            tick,
+                            iterations
+                        )?;
+                    }
+                    CegarStatus::Unknown { reason, iterations } => {
+                        writeln!(
+                            stdout,
+                            "    {} constraint `{}`   BOUNDED after {} iter(s) ({})",
+                            StatusMarker::Branched.as_str(),
+                            cr.constraint_name,
+                            iterations,
+                            reason
+                        )?;
+                    }
                 }
             }
         }

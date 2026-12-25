@@ -189,7 +189,15 @@ pub struct Transition {
     pub span: Span,
 }
 
-/// Function declaration: `fn Name<T>(params) : Type { body }`
+/// Function contract clauses: `requires`, `ensures`, and `modifies`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct FunctionContract {
+    pub requires: Vec<Expr>,
+    pub ensures: Vec<Expr>,
+    pub modifies: Vec<Ident>,
+}
+
+/// Function declaration: `fn Name<T>(params) : Type [contracts] { body }`
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FunctionDecl {
     pub is_pub: bool,
@@ -199,6 +207,7 @@ pub struct FunctionDecl {
     pub type_params: Vec<TypeParam>,
     pub params: Vec<Param>,
     pub return_type: Option<Type>,
+    pub contract: FunctionContract,
     pub body: Block,
     pub span: Span,
 }

@@ -66,3 +66,15 @@ test testing_list_property_and_shrinking {
   assert fail_res.counterexample.len() >= 3
   assert fail_res.shrunk_counterexample.len() == 3
 }
+
+test testing_contract_and_temporal_fuzzer {
+  assert assert_contract(10 >= 0, "nonneg")
+
+  let ok_fuzz = fuzz_temporal_int(101, 20, 1, 5, 0, |st, dx| st + dx, |st| st >= 0)
+  assert ok_fuzz.passed
+  assert ok_fuzz.cases_run == 20
+
+  let bad_fuzz = fuzz_temporal_int(7, 25, 1, 10, 15, |st, dx| st - dx, |st| st >= 0)
+  assert !bad_fuzz.passed
+  assert bad_fuzz.counterexample < 0
+}

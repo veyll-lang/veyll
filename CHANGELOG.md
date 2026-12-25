@@ -15,6 +15,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased] — `0.9.0`
+
+### Planned
+- Formal semantics & mechanized soundness proofs (Lean 4 / Coq), conformance suite expansion, security & WCAG 2.1 AA CLI audits, signed tier-1 binaries & `veylup`
+
+---
+
+## [0.8.0] — 2026-12-26
+
+CEGAR verification, richer SMT theories (arrays, bitvectors, ADTs, NRA), static and runtime function contracts (`requires`/`ensures`/`modifies`), and domain `std/` enhancements.
+
+### Added
+- **Function Contracts (`requires`, `ensures`, `modifies`):**
+  - Parsed `FunctionContract` in `veyl-syntax`, lowered and type-checked `HirContract` (binding `result` and validating `modifies` state names) in `veyl-hir`, enforced preconditions/postconditions at runtime and verified them statically in `veyl-solver`.
+- **CEGAR & Richer SMT Theories (`veyl-solver::cegar`, `veyl-solver::smt`, `veyl check --verify --cegar --theory`):**
+  - Added `SmtTheory` (`Standard`, `BitVector64` `QF_BV`, `NonLinearReal` `QF_NRA`), `(declare-datatypes ...)` for `enum`/`struct`, `(Array Int T)` / `(Array K V)` + `select`, and `verify_module_cegar` abstraction-refinement loop.
+- **Domain `std/` Enhancements (`std::testing`, `std::decimal`, `std::physics`):**
+  - Added `assert_contract` and `fuzz_temporal_int` to `std::testing`, `dec_weighted_split` and `dec_compound_bps` to `std::decimal`, and `pendulum_step_verlet` / `pendulum_energy` to `std::physics`.
+- **Example & Integration Coverage:**
+  - Added `examples/verified_escrow.vyl` and `test_v08_cegar_contracts_smt_theories_and_domain_std`.
+
+---
+
 ## [0.7.12] — 2026-12-25
 
 ### Added

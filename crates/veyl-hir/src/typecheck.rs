@@ -225,6 +225,32 @@ impl TypeChecker {
         for param in &func.params {
             self.local_vars.insert(param.name.clone(), param.ty.clone());
         }
+        for req in &func.contract.requires {
+            let req_ty = self.infer_expr(req)?;
+            self.unify(&HirType::Bool, &req_ty, req.span(), "requires contract")?;
+        }
+        let result_ty = func.return_type.clone().unwrap_or(HirType::Any);
+        let prev_result = self.local_vars.insert("result".to_string(), result_ty);
+        for ens in &func.contract.ensures {
+            let ens_ty = self.infer_expr(ens)?;
+            self.unify(&HirType::Bool, &ens_ty, ens.span(), "ensures contract")?;
+        }
+        match prev_result {
+            Some(old) => {
+                self.local_vars.insert("result".to_string(), old);
+            }
+            None => {
+                self.local_vars.remove("result");
+            }
+        }
+        for st_name in &func.contract.modifies {
+            if !self.state_types.contains_key(st_name) {
+                self.add_error(
+                    format!("Unknown state '{}' in modifies contract", st_name),
+                    func.span,
+                );
+            }
+        }
         if !(func.intrinsic.is_some() && func.body.stmts.is_empty()) {
             let body_ty = self.infer_block(&func.body)?;
             if let Some(expected) = &func.return_type {

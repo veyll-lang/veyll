@@ -408,6 +408,27 @@ impl Resolver {
         }
 
         let return_type = ast.return_type.map(|t| self.resolve_type(t)).transpose()?;
+
+        let mut requires = Vec::with_capacity(ast.contract.requires.len());
+        for req in ast.contract.requires {
+            requires.push(self.resolve_expr(req)?);
+        }
+
+        let prev_result = self.local_vars.insert("result".to_string(), ast.span);
+        let mut ensures = Vec::with_capacity(ast.contract.ensures.len());
+        for ens in ast.contract.ensures {
+            ensures.push(self.resolve_expr(ens)?);
+        }
+        match prev_result {
+            Some(old_span) => {
+                self.local_vars.insert("result".to_string(), old_span);
+            }
+            None => {
+                self.local_vars.remove("result");
+            }
+        }
+
+        let modifies: Vec<String> = ast.contract.modifies.into_iter().map(|i| i.0).collect();
         let body = self.resolve_block(ast.body)?;
 
         for param in &ast.params {
@@ -421,6 +442,11 @@ impl Resolver {
             type_params: self.resolve_type_params(ast.type_params),
             params,
             return_type,
+            contract: crate::HirContract {
+                requires,
+                ensures,
+                modifies,
+            },
             body,
             span: ast.span,
         })

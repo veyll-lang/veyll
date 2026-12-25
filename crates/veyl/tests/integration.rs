@@ -859,3 +859,48 @@ fn test_v07_conformance_and_std_doc_gates() {
     }
     let _ = std::fs::remove_dir_all(&tmp_doc);
 }
+
+#[test]
+fn test_v08_cegar_contracts_smt_theories_and_domain_std() {
+    let root = repo_root();
+    let escrow = root.join("examples/verified_escrow.vyl");
+
+    // 1. Run `veyl check` on `verified_escrow.vyl`
+    let chk = Command::new(veyl_bin())
+        .args(["check", "--timeline=all"])
+        .arg(&escrow)
+        .output()
+        .unwrap();
+    assert!(
+        chk.status.success(),
+        "verified_escrow check failed: {}",
+        String::from_utf8_lossy(&chk.stderr)
+    );
+
+    // 2. Verify with `--verify --cegar --json`
+    let ver = Command::new(veyl_bin())
+        .args(["check", "--verify", "--cegar", "--json"])
+        .arg(root.join("examples/ledger.vyl"))
+        .output()
+        .unwrap();
+    assert!(ver.status.success());
+    let ver_json = String::from_utf8_lossy(&ver.stdout);
+    assert!(ver_json.contains("cegar_results"));
+
+    // 3. Emit SMT-LIB2 with `--theory bv64` and `--theory nra`
+    let bv = Command::new(veyl_bin())
+        .args(["check", "--emit-smt2", "--theory", "bv64"])
+        .arg(&escrow)
+        .output()
+        .unwrap();
+    assert!(bv.status.success());
+    assert!(String::from_utf8_lossy(&bv.stdout).contains("QF_BV"));
+
+    let nra = Command::new(veyl_bin())
+        .args(["check", "--emit-smt2", "--theory", "nra"])
+        .arg(&escrow)
+        .output()
+        .unwrap();
+    assert!(nra.status.success());
+    assert!(String::from_utf8_lossy(&nra.stdout).contains("QF_NRA"));
+}

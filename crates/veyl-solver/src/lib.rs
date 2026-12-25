@@ -1,6 +1,7 @@
 //! veyl-solver — Temporal constraint solver, symbolic SMT prover, incremental cache, and test runner (v0.3).
 
 pub mod cache;
+pub mod cegar;
 pub mod parallel;
 pub mod smt;
 
@@ -1242,7 +1243,42 @@ impl<'a> Solver<'a> {
                             for (p, v) in func.params.iter().zip(eval_args.into_iter()) {
                                 fn_locals.insert(p.name.clone(), v);
                             }
-                            self.eval_pure_block(&func.body, current_tick, store, &mut fn_locals)
+                            for req in &func.contract.requires {
+                                let req_val =
+                                    self.eval_expr(req, current_tick, store, &fn_locals)?;
+                                if !req_val.is_truthy() {
+                                    return Err(vec![Diagnostic::error(
+                                        format!(
+                                            "Precondition `requires` violated when calling `{}` at t={}",
+                                            func.name, current_tick
+                                        ),
+                                        func.span,
+                                    )]);
+                                }
+                            }
+                            let ret = self.eval_pure_block(
+                                &func.body,
+                                current_tick,
+                                store,
+                                &mut fn_locals,
+                            )?;
+                            if !func.contract.ensures.is_empty() {
+                                fn_locals.insert("result".to_string(), ret.clone());
+                                for ens in &func.contract.ensures {
+                                    let ens_val =
+                                        self.eval_expr(ens, current_tick, store, &fn_locals)?;
+                                    if !ens_val.is_truthy() {
+                                        return Err(vec![Diagnostic::error(
+                                            format!(
+                                                "Postcondition `ensures` violated on return from `{}` at t={}",
+                                                func.name, current_tick
+                                            ),
+                                            func.span,
+                                        )]);
+                                    }
+                                }
+                            }
+                            Ok(ret)
                         } else {
                             Err(vec![Diagnostic::error(
                                 format!("Unknown function '{}'", name),
@@ -2809,5 +2845,70 @@ fn main() {
         )
         .unwrap_err();
         assert!(err_tk[0].message.contains("--max-ticks"));
+    }
+
+    #[test]
+    fn test_solver_v08_runtime_and_static_contracts() {
+        let ok_src = r#"
+fn safe_sub(a: Int, b: Int) : Int
+  requires a >= b
+  ensures result >= 0
+{
+  return a - b
+}
+
+test contracts_ok {
+  assert safe_sub(10, 4) == 6
+}
+"#;
+        let p = parse_file(FileId::new(0), ok_src);
+        let h = lower_module(p.module).unwrap();
+        let outcomes = run_module_tests(&h).unwrap();
+        assert!(outcomes[0].passed, "{:?}", outcomes[0].error);
+
+        let bad_req = r#"
+fn safe_sub(a: Int, b: Int) : Int
+  requires a >= b
+  ensures result >= 0
+{
+  return a - b
+}
+
+test contracts_fail {
+  let _x = safe_sub(2, 5)
+}
+"#;
+        let p2 = parse_file(FileId::new(0), bad_req);
+        let h2 = lower_module(p2.module).unwrap();
+        let o2 = run_module_tests(&h2).unwrap();
+        assert!(!o2[0].passed);
+        assert!(o2[0].error.as_ref().unwrap().contains("requires"));
+    }
+
+    #[test]
+    fn test_smt_v08_arrays_adts_bv64_nra_and_cegar() {
+        let src = r#"
+enum Mode { Idle, Active }
+state Balance(t) : Int = 100
+constraint NonNeg { forall t: Balance(t) >= 0 }
+branch deposit(x: Int) {
+  commit ~> Balance(t + 1) = Balance(t) + 10
+  revert ~> Balance(t + 1) = Balance(t)
+}
+"#;
+        let p = parse_file(FileId::new(0), src);
+        let h = lower_module(p.module).unwrap();
+
+        let bv = smt::SmtLib2Encoder::encode_module_with_theory(&h, smt::SmtTheory::BitVector64);
+        assert!(bv.contains("QF_BV"));
+        assert!(bv.contains("(_ BitVec 64)"));
+        assert!(bv.contains("declare-datatypes"));
+
+        let nra = smt::SmtLib2Encoder::encode_module_with_theory(&h, smt::SmtTheory::NonLinearReal);
+        assert!(nra.contains("QF_NRA"));
+
+        let cegar_res = cegar::verify_module_cegar(&h, 8);
+        assert_eq!(cegar_res.len(), 1);
+        assert!(matches!(cegar_res[0].status, cegar::CegarStatus::Proved { .. }));
     }
 }

@@ -639,6 +639,33 @@ impl Parser {
             None
         };
 
+        let mut contract = FunctionContract::default();
+        while let Token::Ident(kw) = self.current_token() {
+            match kw.as_str() {
+                "requires" => {
+                    self.advance();
+                    contract.requires.push(self.parse_expr()?);
+                }
+                "ensures" => {
+                    self.advance();
+                    contract.ensures.push(self.parse_expr()?);
+                }
+                "modifies" => {
+                    self.advance();
+                    loop {
+                        contract
+                            .modifies
+                            .push(self.consume_ident("Expected state name after 'modifies'")?);
+                        if !matches!(self.current_token(), Token::Comma) {
+                            break;
+                        }
+                        self.advance();
+                    }
+                }
+                _ => break,
+            }
+        }
+
         let body = if intrinsic.is_some() && !matches!(self.current_token(), Token::LBrace) {
             self.eat_semicolon();
             Block {
@@ -657,6 +684,7 @@ impl Parser {
             type_params,
             params,
             return_type,
+            contract,
             body,
             span: start_span.merge(end_span),
         })
@@ -1614,5 +1642,30 @@ fn main() {
 "#;
         let parsed = parse_file(FileId::new(0), src);
         assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+    }
+
+    #[test]
+    fn test_parse_function_contracts() {
+        let src = r#"
+state Balance(t) : Int = 100
+fn withdraw(amount: Int) : Int
+  requires amount > 0
+  ensures result >= 0
+  modifies Balance
+{
+  return 100 - amount
+}
+"#;
+        let parsed = parse_file(FileId::new(0), src);
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        match &parsed.module.items[1] {
+            crate::ast::Item::Function(f) => {
+                assert_eq!(f.contract.requires.len(), 1);
+                assert_eq!(f.contract.ensures.len(), 1);
+                assert_eq!(f.contract.modifies.len(), 1);
+                assert_eq!(f.contract.modifies[0].0, "Balance");
+            }
+            other => panic!("Expected Function, got {:?}", other),
+        }
     }
 }

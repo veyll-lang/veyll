@@ -73,3 +73,30 @@ test physics_symplectic_euler_and_leapfrog_2d {
   assert assert_approx(b2_next.pos.x, 0.5, 0.0001)
   assert assert_approx(b2_next.pos.y, -0.5, 0.0001)
 }
+
+test physics_nonlinear_pendulum_reversibility {
+  let g = 9.81
+  let len = 1.0
+  let mass = 1.0
+  let theta0 = 0.4
+  let omega0 = 0.0
+  let e0 = pendulum_energy(theta0, omega0, mass, len, g)
+
+  let th = theta0
+  let om = omega0
+  for i in 0..50 {
+    let step = pendulum_step_verlet(th, om, g / len, 0.01)
+    let th = step[0]
+    let om = step[1]
+  }
+  let e1 = pendulum_energy(th, om, mass, len, g)
+  assert energy_conserved(e0, e1, 0.001)
+
+  for i in 0..50 {
+    let step = pendulum_step_verlet(th, om, g / len, -0.01)
+    let th = step[0]
+    let om = step[1]
+  }
+  assert assert_approx(th, theta0, 0.00001)
+  assert assert_approx(om, omega0, 0.00001)
+}

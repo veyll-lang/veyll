@@ -209,3 +209,21 @@ pub fn simulate_harmonic_verlet(b: Body1D, k: Float, dt: Float, steps: Int) : Bo
   }
   return cur
 }
+
+/// Reversible non-linear symplectic Velocity Verlet step for a simple pendulum (`alpha = -g/L * sin(theta)`).
+pub fn pendulum_step_verlet(theta: Float, omega: Float, g_over_l: Float, dt: Float) : (Float, Float) {
+  let a0 = -g_over_l * sin_f(theta)
+  let omega_half = omega + 0.5 * a0 * dt
+  let theta_next = theta + omega_half * dt
+  let a1 = -g_over_l * sin_f(theta_next)
+  let omega_next = omega_half + 0.5 * a1 * dt
+  return (theta_next, omega_next)
+}
+
+/// Total mechanical energy `0.5 * m * (L * omega)^2 + m * g * L * (1 - cos(theta))` of a simple pendulum.
+pub fn pendulum_energy(theta: Float, omega: Float, mass: Float, length: Float, g: Float) : Float {
+  let v = length * omega
+  let ke = 0.5 * mass * v * v
+  let pe = mass * g * length * (1.0 - cos_f(theta))
+  return ke + pe
+}

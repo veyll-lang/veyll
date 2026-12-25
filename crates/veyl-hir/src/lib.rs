@@ -161,6 +161,14 @@ pub struct HirTransition {
     pub span: Span,
 }
 
+/// Resolved function contract (`requires`, `ensures`, `modifies`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HirContract {
+    pub requires: Vec<HirExpr>,
+    pub ensures: Vec<HirExpr>,
+    pub modifies: Vec<String>,
+}
+
 /// Resolved function.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HirFunction {
@@ -170,6 +178,7 @@ pub struct HirFunction {
     pub type_params: Vec<HirTypeParam>,
     pub params: Vec<HirParam>,
     pub return_type: Option<HirType>,
+    pub contract: HirContract,
     pub body: HirBlock,
     pub span: Span,
 }
@@ -546,5 +555,37 @@ fn main() {
         let p2 = parse_file(FileId::new(0), typo_src);
         let errs = lower_module(p2.module).unwrap_err();
         assert!(errs.iter().any(|d| d.message.contains("did you mean 'compute_sum'")));
+    }
+
+    #[test]
+    fn test_lower_v08_function_contracts() {
+        let ok_src = r#"
+state Balance(t) : Int = 100
+fn debit(amount: Int) : Int
+  requires amount > 0
+  ensures result >= 0
+  modifies Balance
+{
+  return 100 - amount
+}
+"#;
+        let p = parse_file(FileId::new(0), ok_src);
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        let h = lower_module(p.module).unwrap();
+        assert_eq!(h.functions[0].contract.requires.len(), 1);
+        assert_eq!(h.functions[0].contract.ensures.len(), 1);
+        assert_eq!(h.functions[0].contract.modifies, vec!["Balance"]);
+
+        let bad_mod = r#"
+fn f(x: Int) : Int modifies UnknownState { return x }
+"#;
+        let p_bad = parse_file(FileId::new(0), bad_mod);
+        assert!(lower_module(p_bad.module).is_err());
+
+        let bad_req = r#"
+fn f(x: Int) : Int requires x + 1 { return x }
+"#;
+        let p_req = parse_file(FileId::new(0), bad_req);
+        assert!(lower_module(p_req.module).is_err());
     }
 }
