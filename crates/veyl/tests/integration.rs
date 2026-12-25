@@ -558,3 +558,119 @@ fn test_std_time_temporal_hash_fsm_quality_gates() {
     assert!(run1.status.success());
     assert_eq!(run1.stdout, run2.stdout, "protocol_fsm replay must be deterministic");
 }
+
+#[test]
+fn test_v06_lsp_dap_lockfile_and_std_io_json_sync() {
+    let root = repo_root();
+    let pid = std::process::id();
+
+    // 1. Check and doc-gen for std::json, std::io, std::sync, and distributed_commit
+    for rel in [
+        "std/json.vyl",
+        "std/io.vyl",
+        "std/sync.vyl",
+        "examples/distributed_commit.vyl",
+    ] {
+        let p = root.join(rel);
+        let check = Command::new(veyl_bin()).arg("check").arg(&p).output().unwrap();
+        assert!(
+            check.status.success(),
+            "veyl check {} failed: {}",
+            rel,
+            String::from_utf8_lossy(&check.stderr)
+        );
+
+        let doc_out = std::env::temp_dir().join(format!(
+            "veyll_v06_doc_{}_{}.md",
+            pid,
+            rel.replace('/', "_")
+        ));
+        let doc = Command::new(veyl_bin())
+            .args(["doc", "--format", "md", "-o"])
+            .arg(&doc_out)
+            .arg(&p)
+            .output()
+            .unwrap();
+        assert!(doc.status.success(), "veyl doc {} failed", rel);
+        let md = std::fs::read_to_string(&doc_out).unwrap();
+        assert!(!md.trim().is_empty(), "empty doc for {}", rel);
+        let _ = std::fs::remove_file(&doc_out);
+    }
+
+    // 2. Run .vyltest suites and example tests
+    for rel in [
+        "std/tests/json.vyltest",
+        "std/tests/io.vyltest",
+        "std/tests/sync.vyltest",
+        "examples/distributed_commit.vyl",
+    ] {
+        let p = root.join(rel);
+        let t = Command::new(veyl_bin()).arg("test").arg(&p).output().unwrap();
+        assert!(
+            t.status.success(),
+            "veyl test {} failed: {}\n{}",
+            rel,
+            String::from_utf8_lossy(&t.stdout),
+            String::from_utf8_lossy(&t.stderr)
+        );
+    }
+
+    // 3. Deterministic double-run replay
+    let ex = root.join("examples/distributed_commit.vyl");
+    let r1 = Command::new(veyl_bin()).arg("run").arg(&ex).output().unwrap();
+    let r2 = Command::new(veyl_bin()).arg("run").arg(&ex).output().unwrap();
+    assert!(r1.status.success());
+    assert_eq!(r1.stdout, r2.stdout);
+
+    // 4. DAP trace streaming (`veyl debug --stream-json`)
+    let dbg = Command::new(veyl_bin())
+        .args(["debug", "--stream-json"])
+        .arg(root.join("examples/ledger.vyl"))
+        .output()
+        .unwrap();
+    assert!(dbg.status.success());
+    let ndjson = String::from_utf8_lossy(&dbg.stdout);
+    assert!(ndjson.contains("\"event\":\"SessionStarted\""));
+    assert!(ndjson.contains("\"event\":\"TickEntered\""));
+    assert!(ndjson.contains("\"event\":\"ConstraintPruned\""));
+
+    // 5. Manifest & lockfile resolution (`veyl lock` + `veyl lock --check`)
+    let proj = std::env::temp_dir().join(format!("veyll_v06_lock_test_{}", pid));
+    let _ = std::fs::remove_dir_all(&proj);
+    let new_out = Command::new(veyl_bin())
+        .args(["new", "lock-demo", "--dir"])
+        .arg(&proj)
+        .output()
+        .unwrap();
+    assert!(new_out.status.success());
+
+    let lock_gen = Command::new(veyl_bin())
+        .arg("lock")
+        .arg(&proj)
+        .output()
+        .unwrap();
+    assert!(
+        lock_gen.status.success(),
+        "veyl lock failed: {}",
+        String::from_utf8_lossy(&lock_gen.stderr)
+    );
+    assert!(proj.join("veyl.lock").exists());
+
+    let lock_ok = Command::new(veyl_bin())
+        .args(["lock", "--check"])
+        .arg(&proj)
+        .output()
+        .unwrap();
+    assert!(lock_ok.status.success());
+
+    // Tamper with source and verify `veyl lock --check` fails
+    std::fs::write(proj.join("src/main.vyl"), "state X(t) : Int = 999\n").unwrap();
+    let lock_bad = Command::new(veyl_bin())
+        .args(["lock", "--check"])
+        .arg(&proj)
+        .output()
+        .unwrap();
+    assert!(!lock_bad.status.success(), "lockfile drift must fail --check");
+
+    let _ = std::fs::remove_dir_all(&proj);
+}

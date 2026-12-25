@@ -1,0 +1,82 @@
+#![no_prelude]
+/// Veyll `std::json` — Canonical, deterministic JSON AST, parser, and sorted-key serializer.
+
+use std::collections
+
+/// Canonical JSON value representation (object keys are strictly ordered via `BTreeMap`).
+pub enum JsonValue {
+  Null,
+  Boolean(Bool),
+  Num(Float),
+  Str(String),
+  Array(List<JsonValue>),
+  Object(Map<String, JsonValue>),
+}
+
+/// Parse a JSON string into `Result<JsonValue, String>`.
+@intrinsic("veyl.json.parse")
+pub fn json_parse(s: String) : Result<JsonValue, String>
+
+/// Serialize a `JsonValue` into compact canonical JSON (sorted object keys).
+@intrinsic("veyl.json.stringify")
+pub fn json_stringify(v: JsonValue) : String
+
+/// Serialize a `JsonValue` into pretty-printed canonical JSON (sorted object keys).
+@intrinsic("veyl.json.stringify_pretty")
+pub fn json_stringify_pretty(v: JsonValue) : String
+
+/// Return `true` if `v` is `JsonValue::Null`.
+pub fn json_is_null(v: JsonValue) : Bool {
+  return match v {
+    JsonValue::Null => true,
+    _ => false,
+  }
+}
+
+/// Extract `Bool` if `v` is `JsonValue::Boolean(b)`.
+pub fn json_as_bool(v: JsonValue) : Option<Bool> {
+  return match v {
+    JsonValue::Boolean(b) => Option::Some(b),
+    _ => Option::None,
+  }
+}
+
+/// Extract `Float` if `v` is `JsonValue::Num(n)`.
+pub fn json_as_num(v: JsonValue) : Option<Float> {
+  return match v {
+    JsonValue::Num(n) => Option::Some(n),
+    _ => Option::None,
+  }
+}
+
+/// Extract `String` if `v` is `JsonValue::Str(s)`.
+pub fn json_as_str(v: JsonValue) : Option<String> {
+  return match v {
+    JsonValue::Str(s) => Option::Some(s),
+    _ => Option::None,
+  }
+}
+
+/// Look up `key` inside `JsonValue::Object(m)`.
+pub fn json_get(v: JsonValue, key: String) : Option<JsonValue> {
+  return match v {
+    JsonValue::Object(m) => map_lookup(m, key),
+    _ => Option::None,
+  }
+}
+
+/// Return the length of `JsonValue::Array(xs)`, or `0` for non-arrays.
+pub fn json_array_len(v: JsonValue) : Int {
+  return match v {
+    JsonValue::Array(xs) => xs.len(),
+    _ => 0,
+  }
+}
+
+/// Return the sorted keys of `JsonValue::Object(m)`, or `[]` for non-objects.
+pub fn json_object_keys(v: JsonValue) : List<String> {
+  return match v {
+    JsonValue::Object(m) => map_keys(m),
+    _ => [],
+  }
+}

@@ -1754,6 +1754,34 @@ impl<'a> Solver<'a> {
                     StateValue::Int(z as i64),
                 ]))
             }
+            "veyl.json.parse" => match args.first() {
+                Some(StateValue::String(s)) => match serde_json::from_str::<serde_json::Value>(s) {
+                    Ok(v) => match serde_json_to_veyll(&v) {
+                        Ok(jv) => Ok(res_ok(jv)),
+                        Err(e) => Ok(res_err(&e)),
+                    },
+                    Err(e) => Ok(res_err(&format!("invalid JSON: {}", e))),
+                },
+                _ => Err(vec![Diagnostic::error("veyl.json.parse expects String", span)]),
+            },
+            "veyl.json.stringify" => match args.first() {
+                Some(v) => match veyll_to_serde_json(v) {
+                    Ok(jv) => Ok(StateValue::String(
+                        serde_json::to_string(&jv).unwrap_or_default(),
+                    )),
+                    Err(e) => Err(vec![Diagnostic::error(e, span)]),
+                },
+                None => Err(vec![Diagnostic::error("veyl.json.stringify expects JsonValue", span)]),
+            },
+            "veyl.json.stringify_pretty" => match args.first() {
+                Some(v) => match veyll_to_serde_json(v) {
+                    Ok(jv) => Ok(StateValue::String(
+                        serde_json::to_string_pretty(&jv).unwrap_or_default(),
+                    )),
+                    Err(e) => Err(vec![Diagnostic::error(e, span)]),
+                },
+                None => Err(vec![Diagnostic::error("veyl.json.stringify_pretty expects JsonValue", span)]),
+            },
             _ => Err(vec![Diagnostic::error(
                 format!("Unknown intrinsic '{}'", name),
                 span,
@@ -1800,6 +1828,107 @@ fn round_div_i128(num: i128, denom: i128, mode: i64) -> Option<i128> {
         _ => q,
     };
     Some(rounded)
+}
+
+fn serde_json_to_veyll(val: &serde_json::Value) -> Result<StateValue, String> {
+    match val {
+        serde_json::Value::Null => Ok(StateValue::Enum {
+            enum_name: "JsonValue".to_string(),
+            variant: "Null".to_string(),
+            payload: Vec::new(),
+        }),
+        serde_json::Value::Bool(b) => Ok(StateValue::Enum {
+            enum_name: "JsonValue".to_string(),
+            variant: "Boolean".to_string(),
+            payload: vec![StateValue::Bool(*b)],
+        }),
+        serde_json::Value::Number(n) => {
+            let f = n.as_f64().ok_or_else(|| "non-representable JSON number".to_string())?;
+            if !f.is_finite() {
+                return Err("non-finite JSON number".to_string());
+            }
+            Ok(StateValue::Enum {
+                enum_name: "JsonValue".to_string(),
+                variant: "Num".to_string(),
+                payload: vec![StateValue::Float(f)],
+            })
+        }
+        serde_json::Value::String(s) => Ok(StateValue::Enum {
+            enum_name: "JsonValue".to_string(),
+            variant: "Str".to_string(),
+            payload: vec![StateValue::String(s.clone())],
+        }),
+        serde_json::Value::Array(arr) => {
+            let mut items = Vec::with_capacity(arr.len());
+            for item in arr {
+                items.push(serde_json_to_veyll(item)?);
+            }
+            Ok(StateValue::Enum {
+                enum_name: "JsonValue".to_string(),
+                variant: "Array".to_string(),
+                payload: vec![StateValue::List(items)],
+            })
+        }
+        serde_json::Value::Object(obj) => {
+            let mut map = BTreeMap::new();
+            for (k, v) in obj {
+                map.insert(k.clone(), serde_json_to_veyll(v)?);
+            }
+            Ok(StateValue::Enum {
+                enum_name: "JsonValue".to_string(),
+                variant: "Object".to_string(),
+                payload: vec![StateValue::Map(map)],
+            })
+        }
+    }
+}
+
+fn veyll_to_serde_json(val: &StateValue) -> Result<serde_json::Value, String> {
+    match val {
+        StateValue::Enum {
+            enum_name,
+            variant,
+            payload,
+        } if enum_name == "JsonValue" => match variant.as_str() {
+            "Null" => Ok(serde_json::Value::Null),
+            "Boolean" => match payload.first() {
+                Some(StateValue::Bool(b)) => Ok(serde_json::Value::Bool(*b)),
+                _ => Err("JsonValue::Boolean expects Bool payload".to_string()),
+            },
+            "Num" => match payload.first() {
+                Some(StateValue::Float(f)) => serde_json::Number::from_f64(*f)
+                    .map(serde_json::Value::Number)
+                    .ok_or_else(|| "non-finite JsonValue::Num".to_string()),
+                _ => Err("JsonValue::Num expects Float payload".to_string()),
+            },
+            "Str" => match payload.first() {
+                Some(StateValue::String(s)) => Ok(serde_json::Value::String(s.clone())),
+                _ => Err("JsonValue::Str expects String payload".to_string()),
+            },
+            "Array" => match payload.first() {
+                Some(StateValue::List(xs)) => {
+                    let mut out = Vec::with_capacity(xs.len());
+                    for x in xs {
+                        out.push(veyll_to_serde_json(x)?);
+                    }
+                    Ok(serde_json::Value::Array(out))
+                }
+                _ => Err("JsonValue::Array expects List payload".to_string()),
+            },
+            "Object" => match payload.first() {
+                Some(StateValue::Map(m)) => {
+                    let mut obj = serde_json::Map::new();
+                    for (k, v) in m {
+                        obj.insert(k.clone(), veyll_to_serde_json(v)?);
+                    }
+                    Ok(serde_json::Value::Object(obj))
+                }
+                _ => Err("JsonValue::Object expects Map payload".to_string()),
+            },
+            other => Err(format!("Unknown JsonValue variant '{}'", other)),
+        },
+        _ => Err("Expected JsonValue enum".to_string()),
+    }
 }
 
 fn match_pattern(

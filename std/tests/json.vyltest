@@ -1,0 +1,42 @@
+/// Verification suite for `std::json` (`v0.6.0`)
+
+use std::json
+
+test json_parse_canonical_stringify_and_queries {
+  // Keys in unsorted input serialize in canonical alphabetical order
+  let parsed = json_parse("{\"z\": 1, \"a\": \"veyll\", \"ok\": true, \"arr\": [10, 20]}")
+  assert parsed.is_ok()
+
+  let doc = match parsed {
+    Result::Ok(v) => v,
+    Result::Err(_) => JsonValue::Null,
+  }
+
+  let keys = json_object_keys(doc)
+  assert keys.len() == 4
+  assert keys[0] == "a"
+  assert keys[3] == "z"
+
+  let a_val = match json_get(doc, "a") {
+    Option::Some(v) => v,
+    Option::None => JsonValue::Null,
+  }
+  assert match json_as_str(a_val) {
+    Option::Some(s) => s == "veyll",
+    Option::None => false,
+  }
+
+  let arr_val = match json_get(doc, "arr") {
+    Option::Some(v) => v,
+    Option::None => JsonValue::Null,
+  }
+  assert json_array_len(arr_val) == 2
+
+  let compact = json_stringify(doc)
+  assert compact == "{\"a\":\"veyll\",\"arr\":[10.0,20.0],\"ok\":true,\"z\":1.0}"
+
+  let pretty = json_stringify_pretty(doc)
+  assert pretty.len() > compact.len()
+  assert json_is_null(JsonValue::Null)
+  assert json_parse("{bad json").is_err()
+}

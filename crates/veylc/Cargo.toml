@@ -23,3 +23,6 @@ console = { workspace = true }
 indoc = { workspace = true }
 hex = "0.4"
 termcolor = "1.4"
+toml = { workspace = true }
+blake3 = { workspace = true }
+walkdir = { workspace = true }

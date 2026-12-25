@@ -10,7 +10,9 @@ description = "Veyll developer CLI (new, check, run, trace, replay, fmt)"
 veylc = { path = "../veylc" }
 veyl-syntax = { path = "../veyl-syntax" }
 veyl-solver = { path = "../veyl-solver" }
+veyl-runtime = { path = "../veyl-runtime" }
 veyl-diag = { path = "../veyl-diag" }
+veyl-lsp = { path = "../veyl-lsp" }
 clap = { workspace = true }
 anyhow = { workspace = true }
 console = { workspace = true }

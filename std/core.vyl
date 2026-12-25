@@ -4,9 +4,9 @@
 /// Major version of the Veyll language specification.
 pub const VEYLL_MAJOR : Int = 0
 /// Minor version of the Veyll language specification.
-pub const VEYLL_MINOR : Int = 5
+pub const VEYLL_MINOR : Int = 6
 /// Patch version of the Veyll standard library.
-pub const VEYLL_PATCH : Int = 27
+pub const VEYLL_PATCH : Int = 0
 
 /// Maximum signed 64-bit integer value (`2^63 - 1`).
 pub const INT_MAX : Int = 9223372036854775807

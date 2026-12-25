@@ -1,0 +1,16 @@
+[package]
+name = "veyl-lsp"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+description = "Language Server Protocol (LSP) engine for Veyll"
+
+[dependencies]
+veyl-syntax = { path = "../veyl-syntax" }
+veyl-hir = { path = "../veyl-hir" }
+veyl-solver = { path = "../veyl-solver" }
+veyl-diag = { path = "../veyl-diag" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }

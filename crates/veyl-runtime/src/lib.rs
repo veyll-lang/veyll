@@ -1,10 +1,13 @@
 //! veyl-runtime — Persistent Merkle state store, timeline VM, `.vyltrace` format, and deterministic hash replay.
 
+pub mod dap;
 pub mod hash;
 pub mod merkle;
 pub mod store;
 pub mod trace_format;
 pub mod vm;
+
+pub use dap::{Breakpoint, CmpOp, DebugSession, TraceStreamEvent};
 
 pub use hash::{canonical_f64_bits, compute_state_hash, hash_state_value};
 pub use merkle::{MerkleProof, MerkleTree};

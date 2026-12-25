@@ -1,0 +1,237 @@
+#![no_prelude]
+/// Veyll `std::sync` — Deterministic coordination, quorum, bounded channels, barriers, leases, and 2PC.
+
+use std::collections
+
+// ── Quorum ────────────────────────────────────────────────────────────────
+
+/// Deterministic Byzantine/crash-fault quorum tracker.
+pub struct Quorum {
+  total: Int,
+  threshold: Int,
+  approvals: Int,
+  rejections: Int,
+}
+
+/// Create a `Quorum` of `total` participants requiring `threshold` approvals.
+pub fn quorum_new(total: Int, threshold: Int) : Quorum {
+  let t = max(1, total)
+  let th = min(max(1, threshold), t)
+  return Quorum { total: t, threshold: th, approvals: 0, rejections: 0 }
+}
+
+/// Record one approval vote.
+pub fn quorum_approve(q: Quorum) : Quorum {
+  return Quorum {
+    total: q.total,
+    threshold: q.threshold,
+    approvals: q.approvals + 1,
+    rejections: q.rejections,
+  }
+}
+
+/// Record one rejection vote.
+pub fn quorum_reject(q: Quorum) : Quorum {
+  return Quorum {
+    total: q.total,
+    threshold: q.threshold,
+    approvals: q.approvals,
+    rejections: q.rejections + 1,
+  }
+}
+
+/// Return `true` when `approvals >= threshold`.
+pub fn quorum_is_reached(q: Quorum) : Bool {
+  return q.approvals >= q.threshold
+}
+
+/// Return `true` when remaining voters cannot possibly reach `threshold`.
+pub fn quorum_is_impossible(q: Quorum) : Bool {
+  let remaining = q.total - q.approvals - q.rejections
+  return (q.approvals + remaining) < q.threshold
+}
+
+// ── Bounded FIFO Channel ──────────────────────────────────────────────────
+
+/// Deterministic bounded FIFO message channel of `Int` values.
+pub struct Channel {
+  queue: List<Int>,
+  capacity: Int,
+}
+
+/// Create a bounded `Channel` with capacity `cap` (`>= 1`).
+pub fn chan_new(cap: Int) : Channel {
+  let c = if cap < 1 { 1 } else { cap }
+  return Channel { queue: [], capacity: c }
+}
+
+/// Send `msg` into `ch`, returning `Result::Err` if full.
+pub fn chan_send(ch: Channel, msg: Int) : Result<Channel, String> {
+  if ch.queue.len() >= ch.capacity {
+    return Result::Err("channel full")
+  } else {
+    return Result::Ok(Channel { queue: list_push(ch.queue, msg), capacity: ch.capacity })
+  }
+}
+
+/// Receive the oldest message from `ch`, returning `(next_chan, Option<Int>)`.
+pub fn chan_recv(ch: Channel) : (Channel, Option<Int>) {
+  let n = ch.queue.len()
+  if n == 0 {
+    return (ch, Option::None)
+  } else {
+    let head = ch.queue[0]
+    let rest = list_slice(ch.queue, 1, n)
+    return (Channel { queue: rest, capacity: ch.capacity }, Option::Some(head))
+  }
+}
+
+/// Return the number of buffered messages in `ch`.
+pub fn chan_len(ch: Channel) : Int {
+  return ch.queue.len()
+}
+
+/// Return `true` if `ch` is at capacity.
+pub fn chan_is_full(ch: Channel) : Bool {
+  return ch.queue.len() >= ch.capacity
+}
+
+/// Return `true` if `ch` has zero buffered messages.
+pub fn chan_is_empty(ch: Channel) : Bool {
+  return ch.queue.len() == 0
+}
+
+// ── Barrier ───────────────────────────────────────────────────────────────
+
+/// Deterministic synchronization barrier for `parties` participants.
+pub struct Barrier {
+  parties: Int,
+  arrived: Int,
+}
+
+/// Create a `Barrier` waiting for `parties` (`>= 1`) arrivals.
+pub fn barrier_new(parties: Int) : Barrier {
+  return Barrier { parties: max(1, parties), arrived: 0 }
+}
+
+/// Record one arrival at `b`.
+pub fn barrier_arrive(b: Barrier) : Barrier {
+  return Barrier { parties: b.parties, arrived: b.arrived + 1 }
+}
+
+/// Return `true` once `arrived >= parties`.
+pub fn barrier_is_released(b: Barrier) : Bool {
+  return b.arrived >= b.parties
+}
+
+/// Reset `b` for the next phase (`arrived = 0`).
+pub fn barrier_reset(b: Barrier) : Barrier {
+  return Barrier { parties: b.parties, arrived: 0 }
+}
+
+// ── Lease ─────────────────────────────────────────────────────────────────
+
+/// Logical-tick bounded exclusivity lease `[issued_at, issued_at + ttl)`.
+pub struct Lease {
+  owner: String,
+  issued_at: Int,
+  ttl: Int,
+}
+
+/// Issue a `Lease` to `owner` at `issued_at` for `ttl` ticks.
+pub fn lease_new(owner: String, issued_at: Int, ttl: Int) : Lease {
+  return Lease { owner: owner, issued_at: issued_at, ttl: max(0, ttl) }
+}
+
+/// Return `true` if `lease` is active at logical tick `t`.
+pub fn lease_is_active(lease: Lease, t: Int) : Bool {
+  return t >= lease.issued_at && t < (lease.issued_at + lease.ttl)
+}
+
+/// Renew `lease` at `now` for `extra_ttl` ticks.
+pub fn lease_renew(lease: Lease, now: Int, extra_ttl: Int) : Lease {
+  return Lease { owner: lease.owner, issued_at: now, ttl: max(0, extra_ttl) }
+}
+
+// ── Two-Phase Commit (2PC) ────────────────────────────────────────────────
+
+/// Phase of a two-phase commit coordinator.
+pub enum TwoPhaseState {
+  Preparing,
+  Committed,
+  Aborted,
+}
+
+/// Deterministic two-phase commit coordinator across `participants` nodes.
+pub struct TwoPhaseCommit {
+  phase: TwoPhaseState,
+  participants: Int,
+  yes_votes: Int,
+  no_votes: Int,
+}
+
+/// Create a new `TwoPhaseCommit` coordinator in `TwoPhaseState::Preparing`.
+pub fn tpc_new(participants: Int) : TwoPhaseCommit {
+  return TwoPhaseCommit {
+    phase: TwoPhaseState::Preparing,
+    participants: max(1, participants),
+    yes_votes: 0,
+    no_votes: 0,
+  }
+}
+
+/// Record a `Yes` vote during `Preparing`.
+pub fn tpc_vote_yes(tpc: TwoPhaseCommit) : TwoPhaseCommit {
+  return TwoPhaseCommit {
+    phase: tpc.phase,
+    participants: tpc.participants,
+    yes_votes: tpc.yes_votes + 1,
+    no_votes: tpc.no_votes,
+  }
+}
+
+/// Record a `No` vote during `Preparing`.
+pub fn tpc_vote_no(tpc: TwoPhaseCommit) : TwoPhaseCommit {
+  return TwoPhaseCommit {
+    phase: tpc.phase,
+    participants: tpc.participants,
+    yes_votes: tpc.yes_votes,
+    no_votes: tpc.no_votes + 1,
+  }
+}
+
+/// Finalize decision: `Committed` iff `no_votes == 0 && yes_votes >= participants`, else `Aborted`.
+pub fn tpc_decide(tpc: TwoPhaseCommit) : TwoPhaseCommit {
+  if tpc.no_votes > 0 {
+    return TwoPhaseCommit {
+      phase: TwoPhaseState::Aborted,
+      participants: tpc.participants,
+      yes_votes: tpc.yes_votes,
+      no_votes: tpc.no_votes,
+    }
+  } else {
+    if tpc.yes_votes >= tpc.participants {
+      return TwoPhaseCommit {
+        phase: TwoPhaseState::Committed,
+        participants: tpc.participants,
+        yes_votes: tpc.yes_votes,
+        no_votes: tpc.no_votes,
+      }
+    } else {
+      return TwoPhaseCommit {
+        phase: TwoPhaseState::Aborted,
+        participants: tpc.participants,
+        yes_votes: tpc.yes_votes,
+        no_votes: tpc.no_votes,
+      }
+    }
+  }
+}
+
+/// Atomicity invariant: `Committed` implies unanimous `yes_votes >= participants` and `no_votes == 0`.
+pub fn tpc_is_atomic(tpc: TwoPhaseCommit) : Bool {
+  return match tpc.phase {
+    TwoPhaseState::Committed => tpc.no_votes == 0 && tpc.yes_votes >= tpc.participants,
+    _ => true,
+  }
+}

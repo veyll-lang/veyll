@@ -7,11 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased] — `0.6.0`
+## [Unreleased] — `0.7.0`
 
 ### Planned
-- Compiler integration protocols (`veyl-lsp` protocol crate, DAP/trace streaming API, `veyl.toml`/`veyl.lock` resolver API)
-- Default libraries: `std::io`, `std::json`, `std::sync`
+- Deterministic multi-core timeline exploration, Cranelift/LLVM native AOT backend, incremental query engine
+- Default libraries: `std::testing`, `std::physics`, `std::net`
+
+---
+
+## [0.6.0] — 2026-12-25
+
+Compiler integration protocols (`veyl-lsp`, DAP/trace streaming, `veyl.toml`/`veyl.lock` resolver) and deterministic `std::io`, `std::json`, and `std::sync` standard libraries.
+
+### Added
+- **LSP Protocol Crate (`veyl-lsp`, `veyl lsp`):**
+  - Pure-Rust JSON-RPC 2.0 Language Server (`LspServer` + `run_stdio_server`) supporting `initialize`, `didOpen`/`didChange`/`didSave`/`didClose` diagnostics (syntax, HIR, and `✕ PRUNED` constraint warnings), `hover`, `definition`, `rename`, `inlayHint` (`● VERIFIED` / `▲ CONVERGED` / `✕ PRUNED`), and `documentSymbol`.
+- **DAP / Trace Streaming API (`veyl-runtime::dap`, `veyl debug`):**
+  - Reversible `DebugSession` with `step_forward`, `step_backward` (`t -> t - 1`), `jump_to_tick`, `continue_forward`, `reverse_continue`, conditional state/constraint `Breakpoint`s, and deterministic NDJSON `TraceStreamEvent` streaming (`veyl debug --stream-json`).
+- **Manifest & Lockfile Resolver (`veylc::manifest`, `veyl lock`):**
+  - Deterministic `veyl.toml` (`VeylManifest`) and `veyl.lock` (`VeylLockfile`) resolver with cycle detection, BLAKE3 package checksums, `required_constraints` compatibility checking, and drift detection (`veyl lock --check`).
+- **Deterministic Standard Libraries (`std/`):**
+  - `std::json` (`std/json.vyl`): canonical `BTreeMap`-ordered `JsonValue` AST, `json_parse`, `json_stringify`, `json_stringify_pretty`, and typed accessors backed by `veyl.json.*` intrinsics.
+  - `std::io` (`std/io.vyl`): `EffectLog`, `VirtualFs`, and reversible `CompensatingAction` saga helpers.
+  - `std::sync` (`std/sync.vyl`): `Quorum`, bounded FIFO `Channel`, `Barrier`, `Lease`, and `TwoPhaseCommit` with atomicity invariants.
+- **Examples & Tests:**
+  - Added `examples/distributed_commit.vyl`, `std/tests/{json,io,sync}.vyltest`, and end-to-end integration test `test_v06_lsp_dap_lockfile_and_std_io_json_sync`.
 
 ---
 

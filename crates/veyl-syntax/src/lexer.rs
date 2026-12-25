@@ -308,8 +308,20 @@ impl Lexer {
         self.advance(); // consume opening quote
         let mut value = String::new();
         while !self.is_at_end() && self.current_char() != '"' {
-            value.push(self.current_char());
-            self.advance();
+            let ch = self.advance();
+            if ch == '\\' && !self.is_at_end() {
+                let esc = self.advance();
+                match esc {
+                    '"' => value.push('"'),
+                    '\\' => value.push('\\'),
+                    'n' => value.push('\n'),
+                    'r' => value.push('\r'),
+                    't' => value.push('\t'),
+                    other => value.push(other),
+                }
+            } else {
+                value.push(ch);
+            }
         }
         if self.is_at_end() {
             return Err(self.error("Unterminated string".to_string()));

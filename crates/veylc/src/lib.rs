@@ -1,7 +1,11 @@
 //! veylc — Veyll compiler library & driver.
 
 pub mod docgen;
+pub mod manifest;
 pub use docgen::{generate_docs, DocFormat};
+pub use manifest::{
+    load_manifest, resolve_manifest, verify_lockfile, write_lockfile, VeylLockfile, VeylManifest,
+};
 
 use std::io::Write;
 use std::path::Path;

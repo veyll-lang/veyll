@@ -8,13 +8,14 @@ members = [
     "crates/veyl-diag",
     "crates/veyl-mir",
     "crates/veyl-codegen",
+    "crates/veyl-lsp",
     "crates/veylc",
     "crates/veyl",
 ]
 exclude = ["veyll-brand-assets"]
 
 [workspace.package]
-version = "0.5.27"
+version = "0.6.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/veyll-lang/veyll"

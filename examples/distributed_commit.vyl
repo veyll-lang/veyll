@@ -1,0 +1,43 @@
+/// Veyll `examples/distributed_commit.vyl` — Two-phase commit with deterministic JSON payloads and replayable effect logs.
+
+use std::sync
+use std::json
+use std::io
+
+state Approvals(t) : Int = 0
+state Aborted(t) : Int = 0
+
+constraint ValidApprovals {
+  forall t: Approvals(t) >= 0 && Approvals(t) <= 2
+}
+
+constraint ExclusiveAbort {
+  forall t: !(Approvals(t) == 2 && Aborted(t) == 1)
+}
+
+branch participant_vote(approve: Int) {
+  commit ~> Approvals(t + 1) = Approvals(t) + approve
+  commit ~> Aborted(t + 1) = Aborted(t)
+  revert ~> Approvals(t + 1) = Approvals(t)
+  revert ~> Aborted(t + 1) = 1
+}
+
+fn main() {
+  participant_vote(1)
+  participant_vote(1)
+}
+
+test distributed_commit_std_sync_json_io {
+  let c0 = tpc_new(2)
+  let c1 = tpc_decide(tpc_vote_yes(tpc_vote_yes(c0)))
+  assert tpc_is_atomic(c1)
+
+  let log0 = effect_log_new()
+  let log1 = effect_record(log0, 1, "2pc", "{\"decision\":\"commit\"}")
+  let raw = match effect_replay_at(log1, 1, "2pc") {
+    Option::Some(s) => s,
+    Option::None => "{}",
+  }
+  let parsed = json_parse(raw)
+  assert parsed.is_ok()
+}

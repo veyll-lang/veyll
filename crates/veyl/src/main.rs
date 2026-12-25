@@ -134,6 +134,32 @@ enum Commands {
         #[arg(short, long)]
         out: Option<PathBuf>,
     },
+    /// Start the Veyll Language Server Protocol (LSP) server over stdio
+    Lsp {
+        /// Use standard input/output JSON-RPC 2.0 transport
+        #[arg(long, default_value = "true")]
+        stdio: bool,
+    },
+    /// Stream DAP trace events or step forward/backward through a .vyl execution
+    Debug {
+        /// Input .vyl file
+        file: PathBuf,
+        /// Emit deterministic NDJSON TraceStreamEvent lines
+        #[arg(long)]
+        stream_json: bool,
+        /// Optional logical tick breakpoint
+        #[arg(long)]
+        break_tick: Option<i64>,
+    },
+    /// Resolve veyl.toml dependencies and write or verify veyl.lock
+    Lock {
+        /// Project directory (defaults to current directory)
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        /// Verify existing veyl.lock without modifying it
+        #[arg(long)]
+        check: bool,
+    },
 }
 
 fn main() -> Result<()> {
@@ -173,6 +199,13 @@ fn main() -> Result<()> {
         } => cmd_build(file, target, release, out),
         Commands::Bench { file, iterations } => cmd_bench(file, iterations),
         Commands::Doc { file, format, out } => cmd_doc(file, format, out),
+        Commands::Lsp { stdio: _ } => veyl_lsp::run_stdio_server(),
+        Commands::Debug {
+            file,
+            stream_json,
+            break_tick,
+        } => cmd_debug(file, stream_json, break_tick),
+        Commands::Lock { dir, check } => cmd_lock(dir, check),
     }
 }
 
@@ -488,6 +521,141 @@ fn cmd_doc(file: PathBuf, format: String, out: Option<PathBuf>) -> Result<()> {
             Ok(())
         }
         Err(errors) => print_errors_and_exit(&file, errors),
+    }
+}
+
+fn cmd_debug(file: PathBuf, stream_json: bool, break_tick: Option<i64>) -> Result<()> {
+    let hir = match veylc::compile_file(&file) {
+        Ok(h) => h,
+        Err(errs) => print_errors_and_exit(&file, errs),
+    };
+    let solved = match veyl_solver::solve_module(&hir) {
+        Ok(s) => s,
+        Err(errs) => print_errors_and_exit(&file, errs),
+    };
+
+    let pruned: Vec<veyl_runtime::trace_format::TracePruned> = solved
+        .pruned
+        .iter()
+        .map(|p| veyl_runtime::trace_format::TracePruned {
+            timeline_id: p.timeline_id.0,
+            constraint_name: p.constraint_name.clone(),
+            violation_tick: p.violation_tick,
+            violation_value: p.violation_value.clone(),
+        })
+        .collect();
+    let converged: Vec<veyl_runtime::trace_format::TraceConverged> = solved
+        .converged
+        .iter()
+        .map(|c| veyl_runtime::trace_format::TraceConverged {
+            from: c.from.0,
+            into: c.into.0,
+            at_tick: c.at_tick,
+            state_hash: c.state_hash.to_string(),
+        })
+        .collect();
+
+    let mut session = veyl_runtime::DebugSession::from_timelines(
+        &file.display().to_string(),
+        &solved.timelines,
+        pruned,
+        converged,
+    )
+    .map_err(|e| anyhow::anyhow!(e))?;
+
+    if let Some(t) = break_tick {
+        session.add_breakpoint(veyl_runtime::Breakpoint::AtTick(t));
+    }
+
+    if stream_json {
+        println!("{}", session.stream_all_ndjson());
+    } else {
+        println!(
+            "\n  VEYLL {} · reversible debugger ({})\n",
+            VERSION,
+            file.display()
+        );
+        println!(
+            "  {} Active timeline #{:02} at t={:02} (hash {})",
+            StatusMarker::Satisfied.as_str(),
+            session.current_timeline(),
+            session.current_tick(),
+            session.current_hash().unwrap_or("-")
+        );
+        let fwd = session.continue_forward();
+        for evt in &fwd {
+            if let veyl_runtime::TraceStreamEvent::BreakpointHit {
+                timeline_id,
+                tick,
+                reason,
+            } = evt
+            {
+                println!(
+                    "  {} Breakpoint hit on #{:02} at t={:02}: {}",
+                    StatusMarker::Branched.as_str(),
+                    timeline_id,
+                    tick,
+                    reason
+                );
+            }
+        }
+        println!(
+            "  {} Stepped to t={:02} · {} pruned branch(es)\n",
+            StatusMarker::Satisfied.as_str(),
+            session.current_tick(),
+            solved.pruned.len()
+        );
+    }
+    Ok(())
+}
+
+fn cmd_lock(dir: PathBuf, check: bool) -> Result<()> {
+    if check {
+        match veylc::verify_lockfile(&dir) {
+            Ok(lock) => {
+                println!(
+                    "\n  VEYLL {} · lockfile check\n\n  {} veyl.lock verified ({} · {} dependencies)\n",
+                    VERSION,
+                    StatusMarker::Satisfied.as_str(),
+                    lock.root_package,
+                    lock.packages.len()
+                );
+                Ok(())
+            }
+            Err(errs) => {
+                for e in errs {
+                    eprintln!("  {} {}", StatusMarker::Violated.as_str(), e);
+                }
+                std::process::exit(1);
+            }
+        }
+    } else {
+        match veylc::resolve_manifest(&dir) {
+            Ok(lock) => {
+                let lock_path = dir.join("veyl.lock");
+                if let Err(errs) = veylc::write_lockfile(&lock_path, &lock) {
+                    for e in errs {
+                        eprintln!("  {} {}", StatusMarker::Violated.as_str(), e);
+                    }
+                    std::process::exit(1);
+                }
+                println!(
+                    "\n  VEYLL {} · lockfile resolved\n\n  {} Wrote {} ({} · {} dependencies)\n",
+                    VERSION,
+                    StatusMarker::Satisfied.as_str(),
+                    lock_path.display(),
+                    lock.root_package,
+                    lock.packages.len()
+                );
+                Ok(())
+            }
+            Err(errs) => {
+                for e in errs {
+                    eprintln!("  {} {}", StatusMarker::Violated.as_str(), e);
+                }
+                std::process::exit(1);
+            }
+        }
     }
 }
 

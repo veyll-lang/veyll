@@ -1,0 +1,49 @@
+/// Verification suite for `std::io` (`v0.6.0`)
+
+use std::io
+
+test io_effect_log_and_virtual_fs {
+  let log0 = effect_log_new()
+  let log1 = effect_record(log0, 1, "net", "ping")
+  let log2 = effect_record(log1, 2, "net", "pong")
+  assert effect_count(log2) == 2
+  assert match effect_replay_at(log2, 1, "net") {
+    Option::Some(v) => v == "ping",
+    Option::None => false,
+  }
+  assert effect_replay_at(log2, 9, "net").is_none()
+  assert effect_for_channel(log2, "net").len() == 2
+
+  let fs0 = vfs_new()
+  let fs1 = vfs_write(vfs_write(fs0, "/b.vyl", "b"), "/a.vyl", "a")
+  assert vfs_exists(fs1, "/a.vyl")
+  let paths = vfs_list_paths(fs1)
+  assert paths[0] == "/a.vyl"
+  assert paths[1] == "/b.vyl"
+  assert match vfs_read(fs1, "/a.vyl") {
+    Option::Some(c) => c == "a",
+    Option::None => false,
+  }
+  let fs2 = vfs_delete(fs1, "/a.vyl")
+  assert !vfs_exists(fs2, "/a.vyl")
+}
+
+test io_saga_compensating_action {
+  let act0 = saga_action_new("reserve_funds", "reserve:100", "release:100")
+  let log0 = effect_log_new()
+  let step1 = saga_apply(act0, log0, 1)
+  let act1 = step1[0]
+  let log1 = step1[1]
+  assert act1.applied
+  assert effect_count(log1) == 1
+
+  let step2 = saga_compensate(act1, log1, 2)
+  let act2 = step2[0]
+  let log2 = step2[1]
+  assert !act2.applied
+  assert effect_count(log2) == 2
+  assert match effect_replay_at(log2, 2, "reserve_funds:undo") {
+    Option::Some(v) => v == "release:100",
+    Option::None => false,
+  }
+}

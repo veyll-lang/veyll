@@ -107,7 +107,7 @@ To support the full `std/` surface cleanly in `.vyl`, the compiler and runtime r
 | **Phase S1** | `v0.5.1` – `v0.5.10` (**Completed**) | `prelude`, `core`, `option`, `result`, `math` (int/float/interval), `decimal` | `@intrinsic` declarations, auto-imported `std::prelude`, `#![no_prelude]`, selective `use` imports, recursive generic unification |
 | **Phase S2** | `v0.5.11` – `v0.5.20` (**Completed**) | `collections` (`List`, `Map`, `IntSet`, `IntDeque`, `RingBuffer`), `string`, `iter`, `fmt` | Closures (`\|x\| ...`), higher-order `Fn` calls, persistent collection & UTF-8 string intrinsics |
 | **Phase S3** | `v0.5.21` – `v0.5.27` (**Completed**) | `time`, `temporal`, `hash` (BLAKE3, Merkle, `SplitMix64`), `state_machine` | Closure combinators in `option`/`result`, BLAKE3 & PRNG intrinsics in `veyl-solver` |
-| **Phase S4** | `v0.8.0` – `v1.0.0` | `sync`, `json`, `io` (`EffectLog`, `VirtualFs`), `testing`, `physics` | Replayable effect log hooks in `veyl run --replay`, property-test shrinking in `veyl test` |
+| **Phase S4** | `v0.6.0` (partial: `io`, `json`, `sync`) – `v1.0.0` | `sync`, `json`, `io` (`EffectLog`, `VirtualFs`), `testing`, `physics` | Replayable effect log hooks, canonical JSON intrinsics, property-test shrinking |
 
 ### Mandatory Quality Gates (Per Module)
 1. **Documentation:** 100% of `pub` items have `///` doc comments and compile-checked examples verified via `veyl doc`.

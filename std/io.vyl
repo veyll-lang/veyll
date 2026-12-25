@@ -1,0 +1,151 @@
+#![no_prelude]
+/// Veyll `std::io` — Replayable deterministic effect boundaries, virtual filesystem, and saga compensations.
+
+use std::collections
+
+// ── EffectLog (Replayable External I/O Boundary) ──────────────────────────
+
+/// A single recorded external I/O event keyed by logical tick `t`.
+pub struct EffectEntry {
+  tick: Int,
+  channel: String,
+  payload: String,
+}
+
+/// Append-only log of external inputs/outputs for deterministic replay.
+pub struct EffectLog {
+  entries: List<EffectEntry>,
+}
+
+/// Create an empty `EffectLog`.
+pub fn effect_log_new() : EffectLog {
+  return EffectLog { entries: [] }
+}
+
+/// Record an effect `(tick, channel, payload)` into `log`.
+pub fn effect_record(log: EffectLog, tick: Int, channel: String, payload: String) : EffectLog {
+  let entry = EffectEntry { tick: tick, channel: channel, payload: payload }
+  return EffectLog { entries: list_push(log.entries, entry) }
+}
+
+/// Replay the recorded payload for `(tick, channel)`, or `Option::None` if absent.
+pub fn effect_replay_at(log: EffectLog, tick: Int, channel: String) : Option<String> {
+  let n = log.entries.len()
+  let found : Option<String> = Option::None
+  for i in 0..n {
+    if found.is_none() {
+      let e = log.entries[i]
+      if e.tick == tick && e.channel == channel {
+        let found = Option::Some(e.payload)
+      }
+    }
+  }
+  return found
+}
+
+/// Return the total number of recorded effects in `log`.
+pub fn effect_count(log: EffectLog) : Int {
+  return log.entries.len()
+}
+
+/// Return all payloads recorded for `channel` in chronological order.
+pub fn effect_for_channel(log: EffectLog, channel: String) : List<String> {
+  let out : List<String> = []
+  let n = log.entries.len()
+  for i in 0..n {
+    let e = log.entries[i]
+    if e.channel == channel {
+      let out = list_push(out, e.payload)
+    }
+  }
+  return out
+}
+
+// ── VirtualFs (Deterministic In-Memory Filesystem) ────────────────────────
+
+/// Deterministic in-memory filesystem backed by ordered `Map<String, String>`.
+pub struct VirtualFs {
+  files: Map<String, String>,
+}
+
+/// Create an empty `VirtualFs`.
+pub fn vfs_new() : VirtualFs {
+  return VirtualFs { files: map_empty() }
+}
+
+/// Write `content` to `path` in `fs`, returning an updated `VirtualFs`.
+pub fn vfs_write(fs: VirtualFs, path: String, content: String) : VirtualFs {
+  return VirtualFs { files: map_insert(fs.files, path, content) }
+}
+
+/// Read `path` from `fs`, returning `Option::None` if missing.
+pub fn vfs_read(fs: VirtualFs, path: String) : Option<String> {
+  return map_lookup(fs.files, path)
+}
+
+/// Return `true` if `path` exists in `fs`.
+pub fn vfs_exists(fs: VirtualFs, path: String) : Bool {
+  return map_has_key(fs.files, path)
+}
+
+/// Delete `path` from `fs`.
+pub fn vfs_delete(fs: VirtualFs, path: String) : VirtualFs {
+  return VirtualFs { files: map_remove(fs.files, path) }
+}
+
+/// Return all file paths in `fs` in canonical sorted order.
+pub fn vfs_list_paths(fs: VirtualFs) : List<String> {
+  return map_keys(fs.files)
+}
+
+// ── CompensatingAction (Reversible Saga Effect) ───────────────────────────
+
+/// A paired forward/compensating side-effect descriptor for reversible rollbacks.
+pub struct CompensatingAction {
+  name: String,
+  forward_payload: String,
+  undo_payload: String,
+  applied: Bool,
+}
+
+/// Construct an un-applied `CompensatingAction`.
+pub fn saga_action_new(
+  name: String,
+  forward_payload: String,
+  undo_payload: String
+) : CompensatingAction {
+  return CompensatingAction {
+    name: name,
+    forward_payload: forward_payload,
+    undo_payload: undo_payload,
+    applied: false,
+  }
+}
+
+/// Mark `action` as applied and log its forward payload into `log`.
+pub fn saga_apply(action: CompensatingAction, log: EffectLog, tick: Int) : (CompensatingAction, EffectLog) {
+  let next_log = effect_record(log, tick, action.name, action.forward_payload)
+  let next_act = CompensatingAction {
+    name: action.name,
+    forward_payload: action.forward_payload,
+    undo_payload: action.undo_payload,
+    applied: true,
+  }
+  return (next_act, next_log)
+}
+
+/// Compensate an applied action by logging its `undo_payload` and clearing `applied`.
+pub fn saga_compensate(action: CompensatingAction, log: EffectLog, tick: Int) : (CompensatingAction, EffectLog) {
+  if !action.applied {
+    return (action, log)
+  } else {
+    let next_log = effect_record(log, tick, action.name + ":undo", action.undo_payload)
+    let next_act = CompensatingAction {
+      name: action.name,
+      forward_payload: action.forward_payload,
+      undo_payload: action.undo_payload,
+      applied: false,
+    }
+    return (next_act, next_log)
+  }
+}

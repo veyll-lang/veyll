@@ -1,0 +1,59 @@
+/// Verification suite for `std::sync` (`v0.6.0`)
+
+use std::sync
+
+test sync_quorum_channel_barrier_lease {
+  let q = quorum_approve(quorum_approve(quorum_new(3, 2)))
+  assert quorum_is_reached(q)
+  assert !quorum_is_impossible(q)
+
+  let q_bad = quorum_reject(quorum_reject(quorum_new(3, 2)))
+  assert !quorum_is_reached(q_bad)
+  assert quorum_is_impossible(q_bad)
+
+  let ch0 = chan_new(2)
+  assert chan_is_empty(ch0)
+  let ch1 = match chan_send(ch0, 42) {
+    Result::Ok(c) => c,
+    Result::Err(_) => ch0,
+  }
+  let ch2 = match chan_send(ch1, 99) {
+    Result::Ok(c) => c,
+    Result::Err(_) => ch1,
+  }
+  assert chan_is_full(ch2)
+  assert chan_send(ch2, 100).is_err()
+
+  let r1 = chan_recv(ch2)
+  assert chan_len(r1[0]) == 1
+  assert match r1[1] {
+    Option::Some(v) => v == 42,
+    Option::None => false,
+  }
+
+  let b = barrier_arrive(barrier_arrive(barrier_new(2)))
+  assert barrier_is_released(b)
+  assert !barrier_is_released(barrier_reset(b))
+
+  let l = lease_new("leader-1", 5, 10)
+  assert lease_is_active(l, 5)
+  assert !lease_is_active(l, 15)
+  assert lease_is_active(lease_renew(l, 15, 5), 18)
+}
+
+test sync_two_phase_commit_atomicity {
+  let c0 = tpc_new(2)
+  let c_yes = tpc_decide(tpc_vote_yes(tpc_vote_yes(c0)))
+  assert tpc_is_atomic(c_yes)
+  assert match c_yes.phase {
+    TwoPhaseState::Committed => true,
+    _ => false,
+  }
+
+  let c_no = tpc_decide(tpc_vote_no(tpc_vote_yes(c0)))
+  assert tpc_is_atomic(c_no)
+  assert match c_no.phase {
+    TwoPhaseState::Aborted => true,
+    _ => false,
+  }
+}
