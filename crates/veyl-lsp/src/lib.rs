@@ -8,7 +8,9 @@ use anyhow::Result;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
 use veyl_hir::lower_module;
+use veyl_query::{QueryDatabase, QueryStats};
 use veyl_solver::solve_module;
 use veyl_syntax::ast::Item;
 use veyl_syntax::parse_file;
@@ -18,6 +20,7 @@ use veyl_syntax::span::{FileId, Span};
 #[derive(Debug, Default)]
 pub struct LspServer {
     documents: BTreeMap<String, String>,
+    query_db: QueryDatabase,
     shutdown_requested: bool,
 }
 
@@ -37,6 +40,10 @@ impl LspServer {
 
     pub fn is_shutdown(&self) -> bool {
         self.shutdown_requested
+    }
+
+    pub fn query_stats(&self) -> &QueryStats {
+        self.query_db.stats()
     }
 
     /// Process a single incoming JSON-RPC 2.0 message and return zero or more outgoing messages
@@ -147,10 +154,15 @@ impl LspServer {
         }
     }
 
-    fn publish_diagnostics(&self, uri: &str, text: &str) -> Value {
+    fn publish_diagnostics(&mut self, uri: &str, text: &str) -> Value {
         let mut diagnostics = Vec::new();
-        let parsed = parse_file(FileId::new(0), text);
-        for err in &parsed.errors {
+        let doc_path = Path::new(uri);
+        self.query_db.set_file_content(doc_path, text);
+        let parse_errs = match self.query_db.parse_query(doc_path) {
+            Ok((_, errs, _)) => errs,
+            Err(errs) => errs,
+        };
+        for err in &parse_errs {
             diagnostics.push(json!({
                 "range": span_to_lsp_range(err.span),
                 "severity": 1,
@@ -159,8 +171,8 @@ impl LspServer {
             }));
         }
 
-        if parsed.errors.is_empty() {
-            match lower_module(parsed.module) {
+        if parse_errs.is_empty() {
+            match self.query_db.hir_query(doc_path) {
                 Err(errs) => {
                     for err in errs {
                         diagnostics.push(json!({

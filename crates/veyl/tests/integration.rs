@@ -814,3 +814,48 @@ fn test_v07_parallel_solver_aot_query_engine_and_std() {
 
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
+
+#[test]
+fn test_v07_conformance_and_std_doc_gates() {
+    let root = repo_root();
+    let conf_out = Command::new(veyl_bin())
+        .arg("test")
+        .arg(root.join("tests/conformance"))
+        .output()
+        .unwrap();
+    assert!(
+        conf_out.status.success(),
+        "conformance suite failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&conf_out.stdout),
+        String::from_utf8_lossy(&conf_out.stderr)
+    );
+
+    let tmp_doc = std::env::temp_dir().join("veyll_v07_std_doc_gate");
+    let _ = std::fs::remove_dir_all(&tmp_doc);
+    std::fs::create_dir_all(&tmp_doc).unwrap();
+    for (idx, m) in [
+        "std/core.vyl",
+        "std/state_machine.vyl",
+        "std/crypto.vyl",
+        "std/physics.vyl",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let out_md = tmp_doc.join(format!("doc_{}.md", idx));
+        let doc_out = Command::new(veyl_bin())
+            .args(["doc", "--format", "md", "-o"])
+            .arg(&out_md)
+            .arg(root.join(m))
+            .output()
+            .unwrap();
+        assert!(
+            doc_out.status.success(),
+            "veyl doc {} failed: {}",
+            m,
+            String::from_utf8_lossy(&doc_out.stderr)
+        );
+        assert!(out_md.exists());
+    }
+    let _ = std::fs::remove_dir_all(&tmp_doc);
+}

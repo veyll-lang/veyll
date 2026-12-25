@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.7.12] — 2026-12-25
+
+### Added
+- **LSP Incremental Query Caching, Conformance Seedbed & `std/PLAN.md` Completion** (`veyl-lsp`, `tests/conformance/`, `std/PLAN.md`, `std/core.vyl`): Wired `veyl-query::QueryDatabase` into `LspServer` for early-cutoff incremental diagnostics; added spec-numbered conformance tests (`01_lexical_and_ergonomics`, `02_temporal_and_branching`, `03_reversibility_and_determinism`) and `veyl doc` integration gate; marked Phase S4 Completed and added Phase S5 to `std/PLAN.md`; bumped `VEYLL_PATCH = 12`.
+
+---
+
 ## [0.7.11] — 2026-12-25
 
 ### Added

@@ -1,0 +1,17 @@
+/// Conformance Suite 03 — Reversibility & Deterministic Hashing
+
+use std::hash
+use std::physics
+
+test conf_03_reversibility_and_deterministic_hash {
+  let h1 = hash_state([1, 2, 3])
+  let h2 = hash_state([1, 2, 3])
+  assert h1 == h2
+  assert hash_state(0.0) == hash_state(-0.0)
+
+  let b0 = body1d(1.0, 0.0, 1.0)
+  let fwd = simulate_harmonic_verlet(b0, 4.0, 0.01, 50)
+  let rev = simulate_harmonic_verlet(fwd, 4.0, -0.01, 50)
+  let diff_x = if rev.x >= b0.x { rev.x - b0.x } else { b0.x - rev.x }
+  assert diff_x < 0.00001
+}

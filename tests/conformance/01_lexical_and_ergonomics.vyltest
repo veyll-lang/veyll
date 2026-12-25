@@ -1,0 +1,34 @@
+/// Conformance Suite 01 — Lexical, Ergonomics & Static Dispatch
+
+struct Boxed {
+  val: Int,
+}
+
+impl Boxed {
+  fn create(v: Int,) : Boxed {
+    return Boxed { val: v, }
+  }
+  fn get(self) : Int {
+    return self.val
+  }
+}
+
+fn classify_early(x: Int) : String {
+  if x < 0 {
+    return "neg"
+  }
+  if x == 0 {
+    return "zero"
+  }
+  return "pos"
+}
+
+test conf_01_ergonomics_and_static_dispatch {
+  let b = Boxed::create(77,)
+  assert b.get() == 77
+  assert classify_early(-3) == "neg"
+  assert classify_early(0) == "zero"
+  assert classify_early(4) == "pos"
+  assert "alpha" < "beta"
+  assert [10, 20, 30,].len() == 3
+}

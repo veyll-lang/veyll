@@ -3,7 +3,7 @@
 test core_constants_and_identity {
   assert VEYLL_MAJOR == 0
   assert VEYLL_MINOR == 7
-  assert VEYLL_PATCH == 6
+  assert VEYLL_PATCH == 12
   assert INT_MAX > 0
   assert INT_MIN < 0
   assert identity(42) == 42

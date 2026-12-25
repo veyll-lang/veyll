@@ -1,0 +1,20 @@
+/// Conformance Suite 02 — Temporal Indexing, Constraints & Branch Pruning
+
+state Counter(t) : Int = 5
+
+constraint Bounded {
+  forall t: Counter(t) >= 0 && Counter(t) <= 10
+}
+
+branch delta(d: Int) {
+  commit ~> Counter(t + 1) = Counter(t) + d
+  revert ~> Counter(t + 1) = Counter(t)
+}
+
+test conf_02_temporal_branching_and_pruning {
+  delta(4)
+  assert Counter(t) <= 10
+  delta(3)
+  // On commit branch 5+4+3=12 > 10 (pruned); revert branch survives with Counter(t) == 9 or 5
+  assert Counter(t) >= 5 && Counter(t) <= 9
+}
