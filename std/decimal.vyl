@@ -4,6 +4,8 @@
 /// Designed for financial ledgers, escrow accounting, and invariant-checked
 /// computations where binary floating-point rounding drift is unacceptable.
 
+use std::collections
+
 /// Deterministic rounding strategy for decimal rescaling and division.
 pub enum RoundingMode {
   HalfEven,
@@ -231,4 +233,94 @@ pub fn sum_conserved(a0: Decimal, b0: Decimal, a1: Decimal, b1: Decimal) : Bool 
 /// Transfer invariant helper: verify `from1 == from0 - amt` and `amt >= 0`.
 pub fn transfer_valid(from0: Decimal, amt: Decimal, from1: Decimal) : Bool {
   return dec_ge(amt, decimal_zero()) && dec_eq(from1, dec_sub(from0, amt))
+}
+
+// ── Financial Splits, Basis Points & List Conservation ────────────────────
+
+/// Return the smaller of two `Decimal` values.
+pub fn dec_min(a: Decimal, b: Decimal) : Decimal {
+  if dec_le(a, b) {
+    return a
+  } else {
+    return b
+  }
+}
+
+/// Return the larger of two `Decimal` values.
+pub fn dec_max(a: Decimal, b: Decimal) : Decimal {
+  if dec_ge(a, b) {
+    return a
+  } else {
+    return b
+  }
+}
+
+/// Clamp `d` into the closed interval `[lo, hi]`.
+pub fn dec_clamp(d: Decimal, lo: Decimal, hi: Decimal) : Decimal {
+  return dec_min(dec_max(d, lo), hi)
+}
+
+/// Sum a list of `Decimal` values deterministically, returning `Option::None` on overflow.
+pub fn dec_sum(xs: List<Decimal>) : Option<Decimal> {
+  let acc = decimal_zero()
+  let ok = true
+  let n = xs.len()
+  for i in 0..n {
+    if ok {
+      let step = dec_checked_add(acc, xs[i])
+      if step.is_none() {
+        let ok = false
+      } else {
+        let acc = match step {
+          Option::Some(v) => v,
+          Option::None => acc,
+        }
+      }
+    }
+  }
+  if ok {
+    return Option::Some(acc)
+  } else {
+    return Option::None
+  }
+}
+
+/// Compute `amount * bps / 10000` (basis points) rounded with `mode`.
+pub fn dec_percent_bps(amount: Decimal, bps: Int, mode: RoundingMode) : Option<Decimal> {
+  let num = decimal_new(bps, 0)
+  let den = decimal_new(10000, 0)
+  return match dec_checked_mul(amount, num) {
+    Option::Some(prod) => dec_checked_div(prod, den, amount.scale, mode),
+    Option::None => Option::None,
+  }
+}
+
+/// Split `total` into `parts` shares whose sum equals `total` (distributing `+1` remainder unit across the first `rem` parts).
+pub fn dec_split_equal(total: Decimal, parts: Int) : List<Decimal> {
+  if parts <= 0 {
+    let empty : List<Decimal> = []
+    return empty
+  } else {
+    let base = total.mantissa / parts
+    let rem = total.mantissa % parts
+    let extra_step = if total.mantissa >= 0 { 1 } else { -1 }
+    let abs_rem = if rem < 0 { -rem } else { rem }
+    let out : List<Decimal> = []
+    for i in 0..parts {
+      let m = if i < abs_rem { base + extra_step } else { base }
+      let out = list_push(out, Decimal { mantissa: m, scale: total.scale })
+    }
+    return out
+  }
+}
+
+/// Verify that the sum of `before` equals the sum of `after` exactly.
+pub fn dec_conserved_sum(before: List<Decimal>, after: List<Decimal>) : Bool {
+  return match dec_sum(before) {
+    Option::Some(s0) => match dec_sum(after) {
+      Option::Some(s1) => dec_eq(s0, s1),
+      Option::None => false,
+    },
+    Option::None => false,
+  }
 }

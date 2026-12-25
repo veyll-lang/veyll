@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.7.4] — 2026-12-25
+
+### Added
+- **`std::decimal` Financial Splits, Basis Points & Conservation** (`std/decimal.vyl`, `std/tests/decimal.vyltest`): Added `dec_min`, `dec_max`, `dec_clamp`, `dec_sum`, `dec_percent_bps`, `dec_split_equal`, and `dec_conserved_sum`.
+
+---
+
 ## [0.7.3] — 2026-12-25
 
 ### Added

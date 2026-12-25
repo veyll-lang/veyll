@@ -83,3 +83,25 @@ test decimal_mul_div_and_conservation {
   assert sum_conserved(a0, b0, a1, b1)
   assert transfer_valid(a0, amt, a1)
 }
+
+test decimal_splits_bps_and_conservation {
+  let lo = decimal_cents(100)
+  let hi = decimal_cents(500)
+  assert dec_eq(dec_clamp(decimal_cents(50), lo, hi), lo)
+  assert dec_eq(dec_clamp(decimal_cents(900), lo, hi), hi)
+
+  // 250 bps (2.50%) of $100.00 = $2.50
+  let fee = match dec_percent_bps(decimal_cents(10000), 250, RoundingMode::HalfEven) {
+    Option::Some(v) => v,
+    Option::None => decimal_zero(),
+  }
+  assert dec_eq(fee, decimal_cents(250))
+
+  // $1.00 split 3 ways -> [0.34, 0.33, 0.33] with exact sum conservation
+  let shares = dec_split_equal(decimal_cents(100), 3)
+  assert shares.len() == 3
+  assert dec_eq(shares[0], decimal_cents(34))
+  assert dec_eq(shares[1], decimal_cents(33))
+  assert dec_eq(shares[2], decimal_cents(33))
+  assert dec_conserved_sum([decimal_cents(100)], shares)
+}
