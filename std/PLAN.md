@@ -114,3 +114,11 @@ To support the full `std/` surface cleanly in `.vyl`, the compiler and runtime r
 2. **Unit & Temporal Verification:** Dedicated `std/tests/<module>.vyltest` passing both `veyl test` and `veyl check --verify`.
 3. **Determinism Audit:** Zero `HashMap`/`HashSet` usage; double-run `veyl run` in CI produces byte-identical state hashes and `.vyltrace` bundles.
 4. **Target Parity:** Every Tier 1–3 module passes on interpreter, `.vylc` bytecode VM, `wasm32`, and C99 backends.
+
+---
+
+## Implemented Modules (`v0.6.8`)
+- **`std::testing`** (`std/testing.vyl`, `std/tests/testing.vyltest`): Assertions, hash-equality, conservation checks, seeded property generators, and deterministic shrinking.
+- **`std::physics`** (`std/physics.vyl`, `std/tests/physics.vyltest`): `Vec2`/`Vec3` algebra, mechanical conservation helpers, and reversible symplectic integrators (`symplectic_euler_*`, `velocity_verlet_harmonic`, `leapfrog_step_2d`).
+- **`std::crypto`** (`std/crypto.vyl`, `std/tests/crypto.vyltest`): Pure-Rust SHA-256, keyed BLAKE3 MAC, constant-time equality, and cryptographic commitments.
+- **`std::net`** (`std/net.vyl`, `std/tests/net.vyltest`): Deterministic simulated packet scheduling and fault partition injection/healing.

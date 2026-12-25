@@ -674,3 +674,50 @@ fn test_v06_lsp_dap_lockfile_and_std_io_json_sync() {
 
     let _ = std::fs::remove_dir_all(&proj);
 }
+
+#[test]
+fn test_std_testing_physics_crypto_net_quality_gates() {
+    let root = repo_root();
+    let suites = [
+        "std/tests/testing.vyltest",
+        "std/tests/physics.vyltest",
+        "std/tests/crypto.vyltest",
+        "std/tests/net.vyltest",
+    ];
+    for suite in suites {
+        let out = Command::new(veyl_bin())
+            .arg("test")
+            .arg(root.join(suite))
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "suite {} failed:\nstdout: {}\nstderr: {}",
+            suite,
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    let sim = root.join("examples/sim_physics_net.vyl");
+    let check_out = Command::new(veyl_bin())
+        .args(["check", "--timeline=all"])
+        .arg(&sim)
+        .output()
+        .unwrap();
+    assert!(
+        check_out.status.success(),
+        "sim_physics_net check failed: {}",
+        String::from_utf8_lossy(&check_out.stderr)
+    );
+    let run_out = Command::new(veyl_bin())
+        .arg("run")
+        .arg(&sim)
+        .output()
+        .unwrap();
+    assert!(
+        run_out.status.success(),
+        "sim_physics_net run failed: {}",
+        String::from_utf8_lossy(&run_out.stderr)
+    );
+}

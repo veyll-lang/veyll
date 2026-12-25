@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.6.8] — 2026-12-25
+
+### Added
+- **Quality Gates & Integrated Example** (`crates/veyl/tests/integration.rs`, `examples/sim_physics_net.vyl`, `std/PLAN.md`, `std/core.vyl`): Added `test_std_testing_physics_crypto_net_quality_gates` covering `std::testing`, `std::physics`, `std::crypto`, `std::net`, and `examples/sim_physics_net.vyl`; updated `std/PLAN.md` and `VEYLL_PATCH = 8`.
+
+---
+
 ## [0.6.7] — 2026-12-25
 
 ### Added

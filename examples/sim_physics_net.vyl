@@ -1,0 +1,37 @@
+/// Integrated deterministic simulation combining `std::physics`, `std::net`, and `std::crypto`.
+
+use std::physics
+use std::net
+use std::crypto
+
+state Tick(t) : Int = 0
+
+constraint MonotonicTick {
+  forall t: Tick(t) >= 0
+}
+
+fn simulate_telemetry_round() : Bool {
+  let b0 = body1d(1.0, 0.0, 1.0)
+  let e0 = harmonic_energy(4.0, 1.0, b0.x, b0.v)
+  let b1 = simulate_harmonic_verlet(b0, 4.0, 0.01, 20)
+  let e1 = harmonic_energy(4.0, 1.0, b1.x, b1.v)
+
+  let tag = blake3_mac("telemetry-key", "energy-ok")
+  let net0 = net_new()
+  let net1 = net_send(net0, "sensor", "observer", tag, 2)
+  let net2 = net_deliver_due(net1, 2)
+
+  return energy_conserved(e0, e1, 0.001)
+    && net_delivered_count(net2) == 1
+    && verify_mac("telemetry-key", "energy-ok", net2.delivered[0].payload)
+}
+
+branch step_sim(dt_tick: Int) {
+  commit ~> Tick(t + 1) = Tick(t) + dt_tick
+  revert ~> Tick(t + 1) = Tick(t)
+}
+
+fn main() : Int {
+  assert simulate_telemetry_round()
+  return 0
+}
