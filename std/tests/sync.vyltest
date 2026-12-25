@@ -57,3 +57,28 @@ test sync_two_phase_commit_atomicity {
     _ => false,
   }
 }
+
+test sync_ballot_and_channel_drain {
+  let b0 = ballot_new(1, "node-a", 2)
+  let b1 = ballot_vote_yes(ballot_vote_yes(b0))
+  assert ballot_is_accepted(b1)
+  assert !ballot_is_rejected(b1)
+
+  let b_rej = ballot_vote_no(ballot_vote_no(ballot_next_round(b1, "node-b")))
+  assert b_rej.round == 2
+  assert b_rej.proposer == "node-b"
+  assert ballot_is_rejected(b_rej)
+
+  let ch0 = chan_new(4)
+  let ch1 = match chan_send(ch0, 10) {
+    Result::Ok(c) => c,
+    Result::Err(_) => ch0,
+  }
+  let ch2 = match chan_send(ch1, 20) {
+    Result::Ok(c) => c,
+    Result::Err(_) => ch1,
+  }
+  let drained = chan_drain(ch2)
+  assert chan_is_empty(drained[0])
+  assert drained[1] == [10, 20]
+}

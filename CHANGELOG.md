@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.7.5] — 2026-12-25
+
+### Added
+- **`std::sync` Multi-Party Ballot & Channel Drain** (`std/sync.vyl`, `std/tests/sync.vyltest`): Added `Ballot`, `ballot_new`, `ballot_vote_yes`, `ballot_vote_no`, `ballot_is_accepted`, `ballot_is_rejected`, `ballot_next_round`, and `chan_drain`.
+
+---
+
 ## [0.7.4] — 2026-12-25
 
 ### Added

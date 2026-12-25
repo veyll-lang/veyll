@@ -235,3 +235,73 @@ pub fn tpc_is_atomic(tpc: TwoPhaseCommit) : Bool {
     _ => true,
   }
 }
+
+// ── Multi-Party Ballot & Channel Drain ────────────────────────────────────
+
+/// Deterministic consensus ballot for `round` proposed by `proposer`.
+pub struct Ballot {
+  round: Int,
+  proposer: String,
+  votes_for: Int,
+  votes_against: Int,
+  quorum_size: Int,
+}
+
+/// Construct a fresh `Ballot` for `round`, `proposer`, and `quorum_size` (`>= 1`).
+pub fn ballot_new(round: Int, proposer: String, quorum_size: Int) : Ballot {
+  return Ballot {
+    round: round,
+    proposer: proposer,
+    votes_for: 0,
+    votes_against: 0,
+    quorum_size: max(1, quorum_size),
+  }
+}
+
+/// Record one supporting vote on `b`.
+pub fn ballot_vote_yes(b: Ballot) : Ballot {
+  return Ballot {
+    round: b.round,
+    proposer: b.proposer,
+    votes_for: b.votes_for + 1,
+    votes_against: b.votes_against,
+    quorum_size: b.quorum_size,
+  }
+}
+
+/// Record one opposing vote on `b`.
+pub fn ballot_vote_no(b: Ballot) : Ballot {
+  return Ballot {
+    round: b.round,
+    proposer: b.proposer,
+    votes_for: b.votes_for,
+    votes_against: b.votes_against + 1,
+    quorum_size: b.quorum_size,
+  }
+}
+
+/// Return `true` if `b.votes_for >= b.quorum_size`.
+pub fn ballot_is_accepted(b: Ballot) : Bool {
+  return b.votes_for >= b.quorum_size
+}
+
+/// Return `true` if `b.votes_against >= b.quorum_size`.
+pub fn ballot_is_rejected(b: Ballot) : Bool {
+  return b.votes_against >= b.quorum_size
+}
+
+/// Advance to `b.round + 1` with `new_proposer` and reset vote tallies.
+pub fn ballot_next_round(b: Ballot, new_proposer: String) : Ballot {
+  return Ballot {
+    round: b.round + 1,
+    proposer: new_proposer,
+    votes_for: 0,
+    votes_against: 0,
+    quorum_size: b.quorum_size,
+  }
+}
+
+/// Drain all buffered messages from `ch` in FIFO order, returning `(empty_ch, items)`.
+pub fn chan_drain(ch: Channel) : (Channel, List<Int>) {
+  return (Channel { queue: [], capacity: ch.capacity }, ch.queue)
+}
