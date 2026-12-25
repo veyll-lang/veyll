@@ -1,167 +1,206 @@
-# Veyll
+<div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="veyll-brand-assets/lockups/veyll-lockup-horizontal.svg">
-  <source media="(prefers-color-scheme: light)" srcset="veyll-brand-assets/lockups/veyll-lockup-monochrome-light.svg">
-  <img alt="Veyll — Beyond linear execution." src="veyll-brand-assets/lockups/veyll-lockup-horizontal.svg" width="400">
-</picture>
+<img alt="Veyll — Beyond linear execution." src="assets/motion-identity/veyll-animated-logo.gif" width="720">
 
 **Beyond linear execution.**
 
-[![veylc](veyll-brand-assets/developer-github/badge-veylc-0.9.4.svg)](https://github.com/veyll-lang/veyll)
-[![constraints: verified](veyll-brand-assets/developer-github/badge-constraints-verified.svg)](https://github.com/veyll-lang/veyll)
+[![CI](https://github.com/veyll-lang/veyll/actions/workflows/ci.yml/badge.svg)](https://github.com/veyll-lang/veyll/actions/workflows/ci.yml)
+![Version](https://img.shields.io/badge/veylc-1.0.0-5B6BF8?style=flat-square)
+![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-2CC7D0?style=flat-square)
+<img alt="constraints: verified" src="assets/badges/badge-constraints-verified.svg" height="20">
+
+[Specification](spec/VeyllSpec.md) · [Wire Format](spec/VylTraceSpec.md) · [Stability & LTS](STABILITY.md) · [Migration Guide](MIGRATION_0X_TO_1_0.md) · [Changelog](CHANGELOG.md)
+
+</div>
 
 ---
 
-Veyll is a **temporal constraint-based programming language** where computation is a structured space of possible states and branching timelines governed by explicit mathematical constraints.
+**Veyll** is a temporal constraint-based programming language in which computation is modeled as a structured space of immutable states and branching timelines governed by explicit mathematical invariants.
 
-Unlike conventional languages where time is an implicit, destructive side effect, Veyll treats **time as a first-class computational dimension** — every mutable value is explicitly indexed by discrete logical time, state is immutable at any `(timeline_id, t)` coordinate, and invalid states are rejected by the temporal constraint solver rather than patched with ad-hoc runtime guards.
+Rather than treating time as an implicit, destructive side effect—where each statement silently overwrites prior memory—Veyll indexes mutable state by discrete logical time $t$, rejects invalid trajectories at the exact failing tick via a deterministic constraint solver, and makes backward execution ($t \to t - 1$) a first-class, zero-cost operation.
 
-## Core Paradigm
+---
 
-| Principle | Description |
-|-----------|-------------|
-| **Time as a dimension** | `state X(t) : Type` — every mutable value indexed by discrete time `t` |
-| **Constraints as structures** | `constraint Name { forall t: Expr }` — invariants declared mathematically, enforced by solver |
-| **Branching timelines** | `branch Name { commit ~> ... revert ~> ... }` — execution forks, invalid branches pruned at exact tick |
-| **Reversible computation** | `~>` transitions are invertible; stepping backward is zero-cost |
-| **Deterministic replay** | Every state transition produces a cryptographic hash (BLAKE3); identical runs produce identical branch IDs and state hashes |
+## Foundational Axioms
+
+| Axiom | Construct | Guarantee |
+| :--- | :--- | :--- |
+| **Time as a Dimension** | `state X(t) : Type = expr` | Every `(timeline_id, t)` state coordinate is immutable; nothing is silently overwritten. |
+| **Constraints as Structure** | `constraint Name { forall t: P }` | Invariants are declared separately from control flow and enforced across all timelines. |
+| **Branching Timelines** | `branch op(...) { commit ~> ... revert ~> ... }` | Execution forks into candidate trajectories; invalid branches are pruned at the exact violating tick $t$. |
+| **Reversible Computation** | `~>` transitions | State transitions are invertible relations; stepping backward ($t \to t - 1$) is $O(1)$. |
+| **Deterministic Replay** | BLAKE3 + canonical IEEE-754 | Identical `.vyl` inputs yield identical branch IDs, pruning ticks, and Merkle state hashes on every platform. |
+
+---
+
+## Installation
+
+### Toolchain Installer (`veylup`)
+
+**Linux / macOS:**
+```sh
+curl -fsSL https://raw.githubusercontent.com/veyll-lang/veyll/main/scripts/veylup.sh | sh
+```
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/veyll-lang/veyll/main/scripts/veylup.ps1 | iex
+```
+
+### Build from Source (Rust 1.75+)
+
+```sh
+cargo install --git https://github.com/veyll-lang/veyll veyl
+```
+
+---
 
 ## Quick Start
 
-```bash
-# Install (requires Rust 1.75+)
-cargo install --git https://github.com/veyll-lang/veyll veyl
+```sh
+# Scaffold a new project (veyl.toml with edition = "2026" and src/main.vyl)
+veyl new ledger-demo
+cd ledger-demo
 
-# Create a new project
-veyl new my-ledger
-cd my-ledger
+# Verify temporal constraints across all branches
+veyl check --timeline=all src/main.vyl
 
-# Verify temporal constraints
-veyl check src/main.vyl
+# Execute valid trajectories and export a portable .vyltrace bundle
+veyl run --save-trace out.vyltrace src/main.vyl
 
-# Execute valid timelines
-veyl run src/main.vyl
-
-# Visualize branching timelines
+# Inspect the branching timeline graph and reversible state diffs
 veyl trace src/main.vyl
+
+# Verify WCAG 2.1 AA diagnostics and determinism/security invariants
+veyl audit
 ```
-
-## Example: Ledger with Non-Negative Balance
-
-```vyl
-state Balance(t) : Int = 1000
-
-constraint NonNeg {
-  forall t: Balance(t) >= 0
-}
-
-branch settle(amount: Int) {
-  commit ~> Balance(t + 1) = Balance(t) - amount
-  revert ~> Balance(t + 1) = Balance(t)
-}
-```
-
-```
-$ veyl check src/main.vyl
-
-  VEYLL 0.1.0 · temporal constraint verifier
-
-  ├─ timeline #01  [t=0 → t=14]   ● VERIFIED   (NonNeg satisfied)
-  ├─ timeline #02  [t=0 → t=09]   ✕ PRUNED     constraint `NonNeg` violated at t=09 (got -50)
-  └─ timeline #03  [t=0 → t=14]   ▲ CONVERGED  → state hash 0x9f2a..c41e
-
-  Result: 2 valid trajectories · 1 pruned · deterministic replay ready (veyl trace src/main.vyl)
-```
-
-## CLI Commands
-
-| Command | Description |
-|---------|-------------|
-| `veyl new <name>` | Scaffold a minimal `.vyl` project with `veyl.toml` and `src/main.vyl` |
-| `veyl check [--timeline=all] [--verify] [--json] <file.vyl>` | Parse, type-check, and verify temporal constraints (or run symbolic SMT `--verify`) |
-| `veyl run [--replay=<hash>] [--save-trace=<path>] <file.vyl>` | Execute valid timelines deterministically, print state hashes, or export `.vyltrace` |
-| `veyl replay [--verify] <trace.vyltrace>` | Replay and verify Merkle root integrity of a portable `.vyltrace` bundle |
-| `veyl trace <file.vyl>` | Print ASCII timeline branch graph with constraint planes, pruned branches, reversible state diffs |
-| `veyl test <path>` | Run `test` blocks in `.vyl` files |
-| `veyl explain <code>` | Explain compiler and constraint diagnostic codes (`E001`–`E012`) |
-| `veyl fmt <file.vyl>` | Format `.vyl` source files |
-
-## Architecture
-
-```
-veyll-lang/veyll
-├── crates/
-│   ├── veyl-syntax/    # Lexer, AST, recursive-descent parser (.vyl)
-│   ├── veyl-hir/       # High-level IR, name resolution, temporal type checker
-│   ├── veyl-solver/    # Temporal constraint solver, invariant checker, branch pruning
-│   ├── veyl-runtime/   # Reversible state store, timeline VM, deterministic hash replay
-│   ├── veyl-diag/      # Structured diagnostics (ANSI/JSON), geometric markers
-│   ├── veylc/          # Compiler binary (check, solve, compile, emit-ir)
-│   └── veyl/           # Developer CLI (new, check, run, trace, replay, fmt)
-├── std/                # Standard temporal modules
-├── examples/           # ledger.vyl, consensus.vyl, pendulum.vyl
-└── tests/              # Integration & snapshot tests
-```
-
-## Language Grammar (v0.1)
-
-```vyl
-// State declaration
-state Balance(t) : Int = 1000
-
-// Constraint (invariant across time)
-constraint NonNeg {
-  forall t: Balance(t) >= 0
-}
-
-// Branch with reversible transitions
-branch settle(amount: Int) {
-  commit ~> Balance(t + 1) = Balance(t) - amount
-  revert ~> Balance(t + 1) = Balance(t)
-}
-```
-
-**Constructs:** `state`, `constraint`, `branch`, `fn`  
-**Types:** `Int`, `Float`, `Bool`, `String`, `Temporal T(t)`  
-**Operators:** `+ - * / == != < <= > >= && || ! ~>`  
-**Quantifiers:** `forall`, `exists`
-
-## Brand Assets
-
-All visual assets live in [`veyll-brand-assets/`](veyll-brand-assets/):
-
-- **Logos:** Dark, light, and Temporal Indigo variants
-- **Lockups:** 8 variants (symbol, wordmark, horizontal, stacked, tagline, compact, mono, inverted)
-- **Patterns:** Bifurcation Field, Constraint Lattice, Convergence Strata, Reversible Trace
-- **Ecosystem Icons:** Core, Prism (IDE), Loom (Registry), Trace (Debugger), Spec, Docs, VS Code
-- **Developer Assets:** GitHub avatar, social preview, `.vyl` file icon, `veylc` compiler icon, favicon, badges
-- **Design Tokens:** `tokens/veyll-tokens.css`, `tokens/veyll-tokens.json`
-
-## Ecosystem
-
-| Repository | Role | Status |
-|------------|------|--------|
-| [`veyll-lang/veyll`](https://github.com/veyll-lang/veyll) | Core language, compiler, solver, runtime, CLI | **This repo** |
-| [`veyll-lang/prism`](https://github.com/veyll-lang/prism) | Official IDE for `.vyl` | Planned |
-| [`veyll-lang/loom`](https://github.com/veyll-lang/loom) | Package registry & module manager | Planned |
-| [`veyll-lang/trace`](https://github.com/veyll-lang/trace) | Temporal debugger & replay engine | Planned |
-| [`veyll-lang/spec`](https://github.com/veyll-lang/spec) | Formal language specification | Planned |
-| [`veyll-lang/docs`](https://github.com/veyll-lang/docs) | Documentation & guides | Planned |
-| [`veyll-lang/vscode`](https://github.com/veyll-lang/vscode) | VS Code extension | Planned |
-
-## Contributing
-
-See [CONTRIBUTING.md](.github/CONTRIBUTING.md) for development guidelines, RFC process, and code standards.
-
-## License
-
-Dual-licensed under **MIT OR Apache-2.0**.
 
 ---
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="veyll-brand-assets/developer-github/veyll-github-social-1280x640.svg">
-  <source media="(prefers-color-scheme: light)" srcset="veyll-brand-assets/developer-github/veyll-github-social-1280x640.svg">
-  <img alt="Veyll social preview" src="veyll-brand-assets/developer-github/veyll-github-social-1280x640.svg" width="640">
-</picture>
+## Language Overview
+
+```vyl
+state Balance(t) : Int = 1_000
+
+constraint NonNeg {
+  forall t: Balance(t) >= 0
+}
+
+fn guarded_withdraw(current: Int, amount: Int) : Int
+  requires amount > 0
+  requires current >= amount
+  ensures result >= 0
+{
+  return current - amount
+}
+
+branch settle(amount: Int) {
+  commit ~> Balance(t + 1) = Balance(t) - amount
+  revert ~> Balance(t + 1) = Balance(t)
+}
+
+fn main() {
+  settle(400)
+  settle(700)
+}
+```
+
+```text
+$ veyl check --timeline=all examples/ledger.vyl
+
+  VEYLL 1.0.0 · temporal constraint verifier
+
+  ├─ timeline #01  [t=0 → t=02]   ● VERIFIED   (NonNeg satisfied)
+  ├─ timeline #02  [t=0 → t=02]   ✕ PRUNED     constraint `NonNeg` violated at t=02 (got -100)
+  └─ timeline #03  [t=0 → t=02]   ▲ CONVERGED  → state hash 0x9f2a..c41e
+
+  Result: 2 valid trajectories · 1 pruned · deterministic replay ready
+```
+
+CLI diagnostics and trace output always pair color with geometric status markers (`●` Verified, `▲` Branched/Converged, `✕` Violated/Pruned) in compliance with WCAG 2.1 AA.
+
+---
+
+## CLI Reference
+
+| Command | Purpose |
+| :--- | :--- |
+| `veyl new <name>` | Scaffold a project with `veyl.toml` (`edition = "2026"`) and `src/main.vyl`. |
+| `veyl check [OPTIONS] <file.vyl>` | Type-check and verify constraints; supports `--timeline=all`, `--verify`, `--cegar`, `--emit-smt2`, `--theory bv64\|nra`, `-j <N>`, `--json`. |
+| `veyl run [OPTIONS] <file.vyl>` | Execute valid timelines deterministically; supports `--replay=<hash>`, `--save-trace=<path>`, `-j <N>`. |
+| `veyl replay [OPTIONS] <file.vyltrace>` | Replay and verify BLAKE3 Merkle roots (`--verify`) or compare two bundles (`--diff`). |
+| `veyl trace <file.vyl>` | Render the ASCII timeline branch graph with constraint planes and state diffs. |
+| `veyl test <path>` | Discover and run `test` blocks across `.vyl`, `.vyltest`, and `.vylspec` files. |
+| `veyl fmt [--check] <path>` | Format `.vyl` files losslessly while preserving comments and docstrings. |
+| `veyl doc [--format md\|html] <file.vyl>` | Generate Markdown or HTML documentation from `///` doc comments. |
+| `veyl build [OPTIONS] <file.vyl>` | Compile to `.vylc` bytecode, `wasm32`, `native` C99, or standalone `aot` binaries (`x86_64`/`aarch64` ELF64, PE32+, `.o`). |
+| `veyl bench [--iterations=N] <file.vyl>` | Benchmark parsing, MIR optimization, and parallel constraint solving. |
+| `veyl explain <CODE>` | Display detailed explanations for diagnostic codes `E001`–`E012`. |
+| `veyl lsp --stdio` | Start the Language Server Protocol server (diagnostics, hover, definition, rename, inlay hints, completions). |
+| `veyl debug [--stream-json] <file.vyl>` | Step forward/backward or stream NDJSON DAP trace events with `--break-tick`. |
+| `veyl lock [--check] [dir]` | Resolve `veyl.toml` dependencies and generate or verify `veyl.lock`. |
+| `veyl cache <stats\|clean> [dir]` | Inspect or clear the incremental `.veyll-cache` query database. |
+| `veyl audit [--a11y] [--security] [--json] [dir]` | Run WCAG 2.1 AA contrast/marker verification and solver/runtime determinism checks. |
+| `veyl migrate [--check] [--json] [path]` | Upgrade `0.x` manifests, `.vyltrace` bundles, and source files to `1.0.0`. |
+
+---
+
+## Standard Library (`std/`)
+
+All standard library modules are deterministic by construction (zero `HashMap`/`HashSet` usage):
+
+| Category | Modules |
+| :--- | :--- |
+| **Core & Foundations** | `std::prelude`, `std::core`, `std::option`, `std::result`, `std::math`, `std::decimal` |
+| **Collections & Text** | `std::collections` (`List`, `Map`, `IntSet`, `IntDeque`, `RingBuffer`), `std::string`, `std::iter`, `std::fmt` |
+| **Time & Verification** | `std::time`, `std::temporal`, `std::hash` (BLAKE3, Merkle trees, `SplitMix64`), `std::state_machine`, `std::testing` |
+| **Systems & Protocols** | `std::io` (`EffectLog`, `VirtualFs`, `SagaLog`), `std::json`, `std::sync`, `std::crypto`, `std::net` |
+| **Domain Libraries** | `std::linalg` (`Mat2`, `Mat3`), `std::graph` (BFS, Kahn's topo sort), `std::encoding` (Hex, Base64), `std::csv` (RFC-4180), `std::stats`, `std::physics` |
+
+---
+
+## Architecture
+
+```text
+veyll/
+├── crates/
+│   ├── veyl-syntax/     # Lexer, AST, spans, recursive-descent parser, lossless formatter
+│   ├── veyl-hir/        # Module loader, name resolution, generics, traits, contract typechecker
+│   ├── veyl-solver/     # Parallel temporal solver, SMT-LIB2 (LIA/BV64/NRA/ADT), CEGAR
+│   ├── veyl-runtime/    # Immutable state store, Merkle trees, .vyltrace v1.0, DAP debugger
+│   ├── veyl-mir/        # Mid-level IR, constant folding, constraint elision, dead-branch pruning
+│   ├── veyl-query/      # Incremental query database with early cutoff & disk persistence
+│   ├── veyl-codegen/    # .vylc bytecode VM, wasm32, C99, and pure-Rust x86_64/AArch64 AOT
+│   ├── veyl-diag/       # ANSI/JSON diagnostics, geometric markers, WCAG 2.1 AA verifier
+│   ├── veyl-lsp/        # JSON-RPC 2.0 Language Server Protocol implementation
+│   ├── veylc/           # Compiler driver, doc generator, manifest/lockfile resolver
+│   └── veyl/            # Developer CLI and integration test suite
+├── spec/
+│   ├── VeyllSpec.md     # Frozen Veyll 1.0 language grammar, typing & operational semantics
+│   ├── VylTraceSpec.md  # Frozen .vyltrace v1.0 wire format & Merkle verification spec
+│   └── proofs/          # Mechanized soundness proofs in Lean 4 (VeyllCore.lean) & Coq (VeyllCore.v)
+├── audits/              # Security, determinism, and WCAG 2.1 AA audit reports
+├── std/                 # Standard temporal library modules and .vyltest suites
+├── tests/conformance/   # Official 9-suite language & stdlib conformance suite (MANIFEST.toml)
+├── examples/            # Verified reference programs (ledger, consensus, pendulum, escrow, vault)
+└── scripts/             # Official veylup installers (veylup.sh, veylup.ps1)
+```
+
+---
+
+## Formal Semantics, Stability & Audits
+
+- **Mechanized Proofs:** Core reversibility (`step_backward_of_forward`), constraint-pruning soundness (`pruned_timeline_violates_constraint`), deterministic replay (`replay_deterministic`), and type preservation (`type_preservation`) are formalized in [Lean 4](spec/proofs/VeyllCore.lean) and [Coq](spec/proofs/VeyllCore.v).
+- **1.0 LTS Policy:** Veyll `1.0.0` carries a SemVer 2.0.0 stability guarantee and an 18-month Long-Term Support window (`2026-12-26` to `2028-06-26`) documented in [STABILITY.md](STABILITY.md).
+- **Security & Accessibility:** Independent and automated verification reports are maintained in [audits/SECURITY_AUDIT_0.9.md](audits/SECURITY_AUDIT_0.9.md) and [audits/ACCESSIBILITY_AUDIT_0.9.md](audits/ACCESSIBILITY_AUDIT_0.9.md).
+
+---
+
+## License
+
+Dual-licensed under **MIT** OR **Apache-2.0**.
+
+<div align="center">
+  <br>
+  <img alt="Veyll symbol" src="assets/motion-identity/veyll-animated-logo-symbol-dark.gif" width="48">
+</div>
