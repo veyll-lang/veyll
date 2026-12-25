@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.7.7] — 2026-12-25
+
+### Added
+- **Language & Evaluator Ergonomics** (`veyl-syntax`, `veyl-solver`): Added trailing-comma support in list literals, call arguments, and `fn`/`branch` parameter lists; lexicographical `String` ordering (`<`, `<=`, `>`, `>=`); and true early `return` propagation inside `if`/`for`/`while` blocks without requiring an `else`.
+
+---
+
 ## [0.7.6] — 2026-12-25
 
 ### Added

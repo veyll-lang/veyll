@@ -782,17 +782,32 @@ fn test_v07_parallel_solver_aot_query_engine_and_std() {
         assert!(exec_status.success(), "AOT binary exited with {:?}", exec_status.code());
     }
 
-    // 4. Incremental query cache CLI (`veyl cache stats` / `clean`)
+    // 4. Incremental query cache CLI (`veyl cache stats` / `clean`) in isolated temp dir
+    let cache_proj = tmp_dir.join("cache_proj");
+    std::fs::create_dir_all(&cache_proj).unwrap();
+    let cache_vyl = cache_proj.join("cache_smoke.vyl");
+    std::fs::write(
+        &cache_vyl,
+        "state X(t) : Int = 10\nconstraint Pos { forall t: X(t) >= 0 }\n",
+    )
+    .unwrap();
+    let c_cache = Command::new(veyl_bin())
+        .args(["check", "-j", "1"])
+        .arg(&cache_vyl)
+        .output()
+        .unwrap();
+    assert!(c_cache.status.success());
+
     let cache_stats = Command::new(veyl_bin())
         .args(["cache", "stats"])
-        .arg(root.join("examples"))
+        .arg(&cache_proj)
         .output()
         .unwrap();
     assert!(cache_stats.status.success());
 
     let cache_clean = Command::new(veyl_bin())
         .args(["cache", "clean"])
-        .arg(root.join("examples"))
+        .arg(&cache_proj)
         .output()
         .unwrap();
     assert!(cache_clean.status.success());

@@ -515,6 +515,9 @@ impl Parser {
                         break;
                     }
                     self.advance();
+                    if matches!(self.current_token(), Token::RParen) {
+                        break;
+                    }
                 }
             }
             self.consume(Token::RParen, "Expected ')'")?;
@@ -608,6 +611,9 @@ impl Parser {
                     break;
                 }
                 self.advance();
+                if matches!(self.current_token(), Token::RParen) {
+                    break;
+                }
             }
         }
         self.consume(Token::RParen, "Expected ')'")?;
@@ -1010,6 +1016,9 @@ impl Parser {
                             break;
                         }
                         self.advance();
+                        if matches!(self.current_token(), Token::RBracket) {
+                            break;
+                        }
                     }
                 }
                 self.consume(Token::RBracket, "Expected ']'")?;
@@ -1172,6 +1181,9 @@ impl Parser {
                     break;
                 }
                 self.advance();
+                if matches!(self.current_token(), Token::RParen) {
+                    break;
+                }
             }
         }
         Ok(args)
@@ -1585,6 +1597,21 @@ use std::math::{clamp, Pi as PI, square,}
     #[test]
     fn test_parse_closure_expr() {
         let src = "fn main() { let f = |x, y| x + y\n let g = || 42 }\n";
+        let parsed = parse_file(FileId::new(0), src);
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+    }
+
+    #[test]
+    fn test_parse_trailing_commas() {
+        let src = r#"
+fn add_two(a: Int, b: Int,) : Int {
+  let xs = [1, 2, 3,]
+  return a + b + xs[0]
+}
+fn main() {
+  let r = add_two(10, 20,)
+}
+"#;
         let parsed = parse_file(FileId::new(0), src);
         assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
     }

@@ -16,6 +16,11 @@ use veyl_syntax::span::Span;
 
 const MAX_WHILE_ITERATIONS: usize = 10_000;
 
+enum EvalFlow {
+    Continue(StateValue),
+    Return(StateValue),
+}
+
 /// Result of solving a module.
 #[derive(Debug, Clone)]
 pub struct SolveResult {
@@ -1238,6 +1243,18 @@ impl<'a> Solver<'a> {
         store: &StateStore,
         fn_locals: &mut BTreeMap<String, StateValue>,
     ) -> Result<StateValue, Vec<Diagnostic>> {
+        match self.eval_pure_block_flow(block, current_tick, store, fn_locals)? {
+            EvalFlow::Continue(v) | EvalFlow::Return(v) => Ok(v),
+        }
+    }
+
+    fn eval_pure_block_flow(
+        &self,
+        block: &HirBlock,
+        current_tick: i64,
+        store: &StateStore,
+        fn_locals: &mut BTreeMap<String, StateValue>,
+    ) -> Result<EvalFlow, Vec<Diagnostic>> {
         let mut last = StateValue::Unit;
         for s in &block.stmts {
             match s {
@@ -1246,9 +1263,10 @@ impl<'a> Solver<'a> {
                     fn_locals.insert(l.name.clone(), v);
                 }
                 HirStmt::Return(Some(e), _) => {
-                    return self.eval_expr(e, current_tick, store, fn_locals);
+                    let v = self.eval_expr(e, current_tick, store, fn_locals)?;
+                    return Ok(EvalFlow::Return(v));
                 }
-                HirStmt::Return(None, _) => return Ok(StateValue::Unit),
+                HirStmt::Return(None, _) => return Ok(EvalFlow::Return(StateValue::Unit)),
                 HirStmt::Expr(e) => {
                     last = self.eval_expr(e, current_tick, store, fn_locals)?;
                 }
@@ -1264,7 +1282,7 @@ impl<'a> Solver<'a> {
                 HirStmt::Assume(e, _) => {
                     let v = self.eval_expr(e, current_tick, store, fn_locals)?;
                     if !v.is_truthy() {
-                        return Ok(StateValue::Unit);
+                        return Ok(EvalFlow::Continue(StateValue::Unit));
                     }
                 }
                 HirStmt::If {
@@ -1275,9 +1293,15 @@ impl<'a> Solver<'a> {
                 } => {
                     let c = self.eval_expr(cond, current_tick, store, fn_locals)?;
                     if c.is_truthy() {
-                        last = self.eval_pure_block(then_block, current_tick, store, fn_locals)?;
+                        match self.eval_pure_block_flow(then_block, current_tick, store, fn_locals)? {
+                            EvalFlow::Return(v) => return Ok(EvalFlow::Return(v)),
+                            EvalFlow::Continue(v) => last = v,
+                        }
                     } else if let Some(eb) = else_block {
-                        last = self.eval_pure_block(eb, current_tick, store, fn_locals)?;
+                        match self.eval_pure_block_flow(eb, current_tick, store, fn_locals)? {
+                            EvalFlow::Return(v) => return Ok(EvalFlow::Return(v)),
+                            EvalFlow::Continue(v) => last = v,
+                        }
                     }
                 }
                 HirStmt::For {
@@ -1293,7 +1317,13 @@ impl<'a> Solver<'a> {
                     ) {
                         for i in a..b {
                             fn_locals.insert(var.clone(), StateValue::Int(i));
-                            last = self.eval_pure_block(body, current_tick, store, fn_locals)?;
+                            match self.eval_pure_block_flow(body, current_tick, store, fn_locals)? {
+                                EvalFlow::Return(v) => {
+                                    fn_locals.remove(var);
+                                    return Ok(EvalFlow::Return(v));
+                                }
+                                EvalFlow::Continue(v) => last = v,
+                            }
                         }
                         fn_locals.remove(var);
                     }
@@ -1308,13 +1338,16 @@ impl<'a> Solver<'a> {
                             )
                             .with_code(codes::LOOP_BOUND_EXCEEDED)]);
                         }
-                        last = self.eval_pure_block(body, current_tick, store, fn_locals)?;
+                        match self.eval_pure_block_flow(body, current_tick, store, fn_locals)? {
+                            EvalFlow::Return(v) => return Ok(EvalFlow::Return(v)),
+                            EvalFlow::Continue(v) => last = v,
+                        }
                         iters += 1;
                     }
                 }
             }
         }
-        Ok(last)
+        Ok(EvalFlow::Continue(last))
     }
 
     fn eval_binary(
@@ -1377,6 +1410,10 @@ impl<'a> Solver<'a> {
             }
             (Eq, StateValue::String(a), StateValue::String(b)) => Ok(StateValue::Bool(a == b)),
             (Ne, StateValue::String(a), StateValue::String(b)) => Ok(StateValue::Bool(a != b)),
+            (Lt, StateValue::String(a), StateValue::String(b)) => Ok(StateValue::Bool(a < b)),
+            (Le, StateValue::String(a), StateValue::String(b)) => Ok(StateValue::Bool(a <= b)),
+            (Gt, StateValue::String(a), StateValue::String(b)) => Ok(StateValue::Bool(a > b)),
+            (Ge, StateValue::String(a), StateValue::String(b)) => Ok(StateValue::Bool(a >= b)),
 
             (Eq, StateValue::Bool(a), StateValue::Bool(b)) => Ok(StateValue::Bool(a == b)),
             (Ne, StateValue::Bool(a), StateValue::Bool(b)) => Ok(StateValue::Bool(a != b)),
@@ -2621,5 +2658,36 @@ fn main() {
             assert_eq!(seq_pruned, par_pruned, "pruned differed at threads={}", threads);
             assert_eq!(seq_conv, par_conv, "converged differed at threads={}", threads);
         }
+    }
+
+    #[test]
+    fn test_solver_v077_string_ordering_and_early_return() {
+        let src = r#"
+fn classify(x: Int) : String {
+  if x < 0 {
+    return "negative"
+  }
+  if x == 0 {
+    return "zero"
+  }
+  return "positive"
+}
+
+test ergonomics_v077 {
+  assert classify(-5) == "negative"
+  assert classify(0) == "zero"
+  assert classify(9) == "positive"
+  assert "alpha" < "beta"
+  assert "beta" <= "beta"
+  assert "zeta" > "alpha"
+  assert [1, 2, 3,].len() == 3
+}
+"#;
+        let p = parse_file(FileId::new(0), src);
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        let h = lower_module(p.module).unwrap();
+        let outcomes = run_module_tests(&h).unwrap();
+        assert_eq!(outcomes.len(), 1);
+        assert!(outcomes[0].passed, "{:?}", outcomes[0].error);
     }
 }
