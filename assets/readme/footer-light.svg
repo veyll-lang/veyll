@@ -58,5 +58,5 @@
   <text x="134" y="90" fill="#7C8496" font-family="'JetBrains Mono', monospace" font-size="11">· Beyond linear execution.</text>
 
   <!-- Right metadata -->
-  <text x="1232" y="90" text-anchor="end" fill="#7C8496" font-family="'JetBrains Mono', monospace" font-size="11">veyll-lang/veyll · MIT / Apache-2.0 · v0.1.0</text>
+  <text x="1232" y="90" text-anchor="end" fill="#7C8496" font-family="'JetBrains Mono', monospace" font-size="11">veyll-lang/veyll · MIT / Apache-2.0 · v1.0.0</text>
 </svg>
