@@ -108,7 +108,15 @@ impl TypeChecker {
                     .insert(tn.clone());
             }
             for m in &im.methods {
-                let param_types = m.params.iter().map(|p| p.ty.clone()).collect();
+                let param_types: Vec<HirType> = m.params.iter().map(|p| p.ty.clone()).collect();
+                self.function_signatures.insert(
+                    format!("{}::{}", im.target_type, m.name),
+                    (
+                        m.type_params.clone(),
+                        param_types.clone(),
+                        m.return_type.clone(),
+                    ),
+                );
                 self.impl_methods.insert(
                     (im.target_type.clone(), m.name.clone()),
                     (param_types, m.return_type.clone()),
@@ -344,7 +352,21 @@ impl TypeChecker {
                     self.check_temporal_index(&ta.index)?;
                     Ok(state_ty)
                 } else {
-                    self.add_error(format!("Unknown state '{}'", ta.base), ta.span);
+                    let suggestion = closest_match(
+                        &ta.base,
+                        self.state_types
+                            .keys()
+                            .chain(self.function_signatures.keys())
+                            .chain(self.branch_signatures.keys()),
+                    );
+                    let msg = match suggestion {
+                        Some(cand) => format!(
+                            "Unknown state or function '{}' (did you mean '{}' ?)",
+                            ta.base, cand
+                        ),
+                        None => format!("Unknown state '{}'", ta.base),
+                    };
+                    self.add_error(msg, ta.span);
                     Ok(HirType::Int)
                 }
             }
@@ -505,7 +527,20 @@ impl TypeChecker {
                     }
                     Ok(HirType::Any)
                 } else {
-                    self.add_error(format!("Unknown function or branch '{}'", name), expr.span());
+                    let suggestion = closest_match(
+                        name,
+                        self.function_signatures
+                            .keys()
+                            .chain(self.branch_signatures.keys()),
+                    );
+                    let msg = match suggestion {
+                        Some(cand) => format!(
+                            "Unknown function or branch '{}' (did you mean '{}' ?)",
+                            name, cand
+                        ),
+                        None => format!("Unknown function or branch '{}'", name),
+                    };
+                    self.add_error(msg, expr.span());
                     Ok(HirType::Int)
                 }
             }
@@ -976,4 +1011,39 @@ impl ExprSpan for HirExpr {
             _ => Span::new(ByteIndex(0), ByteIndex(0), Location::new(1, 1), Location::new(1, 1)),
         }
     }
+}
+
+fn closest_match<'a, I>(target: &str, candidates: I) -> Option<&'a str>
+where
+    I: IntoIterator<Item = &'a String>,
+{
+    let mut best: Option<(&'a str, usize)> = None;
+    for cand in candidates {
+        let d = levenshtein(target, cand);
+        if d <= 2 && best.map_or(true, |(_, bd)| d < bd) {
+            best = Some((cand.as_str(), d));
+        }
+    }
+    best.map(|(s, _)| s)
+}
+
+fn levenshtein(a: &str, b: &str) -> usize {
+    let ac: Vec<char> = a.chars().collect();
+    let bc: Vec<char> = b.chars().collect();
+    let mut dp = vec![vec![0usize; bc.len() + 1]; ac.len() + 1];
+    for i in 0..=ac.len() {
+        dp[i][0] = i;
+    }
+    for j in 0..=bc.len() {
+        dp[0][j] = j;
+    }
+    for i in 1..=ac.len() {
+        for j in 1..=bc.len() {
+            let cost = usize::from(ac[i - 1] != bc[j - 1]);
+            dp[i][j] = (dp[i - 1][j] + 1)
+                .min(dp[i][j - 1] + 1)
+                .min(dp[i - 1][j - 1] + cost);
+        }
+    }
+    dp[ac.len()][bc.len()]
 }

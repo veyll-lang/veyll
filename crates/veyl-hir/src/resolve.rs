@@ -585,6 +585,11 @@ impl Resolver {
                         args: hir_args,
                         span: Span::default(),
                     })
+                } else if path.len() == 2
+                    && path[0].0.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                {
+                    let fn_name = format!("{}::{}", path[0].0, path[1].0);
+                    Ok(HirExpr::Call(fn_name, hir_args))
                 } else {
                     let fn_name = path.last().map(|i| i.0.clone()).unwrap_or_default();
                     Ok(HirExpr::Call(fn_name, hir_args))

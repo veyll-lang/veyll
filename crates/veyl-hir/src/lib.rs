@@ -521,4 +521,30 @@ fn main() {
         assert!(p2.errors.is_empty());
         assert!(lower_module(p2.module).is_err());
     }
+
+    #[test]
+    fn test_lower_v078_static_associated_fn_and_did_you_mean() {
+        let ok_src = r#"
+struct Pair { a: Int, b: Int }
+impl Pair {
+  fn make(x: Int, y: Int) : Pair { return Pair { a: x, b: y } }
+}
+fn main() {
+  let p = Pair::make(1, 2)
+}
+"#;
+        let p = parse_file(FileId::new(0), ok_src);
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        assert!(lower_module(p.module).is_ok());
+
+        let typo_src = r#"
+fn compute_sum(x: Int) : Int { return x }
+fn main() {
+  let y = comput_sum(5)
+}
+"#;
+        let p2 = parse_file(FileId::new(0), typo_src);
+        let errs = lower_module(p2.module).unwrap_err();
+        assert!(errs.iter().any(|d| d.message.contains("did you mean 'compute_sum'")));
+    }
 }

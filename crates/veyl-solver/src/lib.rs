@@ -152,6 +152,7 @@ impl<'a> Solver<'a> {
         for im in &module.impls {
             for m in &im.methods {
                 methods.insert((im.target_type.clone(), m.name.clone()), m);
+                functions.insert(format!("{}::{}", im.target_type, m.name), m);
             }
         }
         Self {
@@ -2681,6 +2682,35 @@ test ergonomics_v077 {
   assert "beta" <= "beta"
   assert "zeta" > "alpha"
   assert [1, 2, 3,].len() == 3
+}
+"#;
+        let p = parse_file(FileId::new(0), src);
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        let h = lower_module(p.module).unwrap();
+        let outcomes = run_module_tests(&h).unwrap();
+        assert_eq!(outcomes.len(), 1);
+        assert!(outcomes[0].passed, "{:?}", outcomes[0].error);
+    }
+
+    #[test]
+    fn test_solver_v078_static_associated_functions() {
+        let src = r#"
+struct Counter {
+  val: Int,
+}
+
+impl Counter {
+  fn init(v: Int) : Counter {
+    return Counter { val: v }
+  }
+  fn get(self) : Int {
+    return self.val
+  }
+}
+
+test associated_fn {
+  let c = Counter::init(42)
+  assert c.get() == 42
 }
 "#;
         let p = parse_file(FileId::new(0), src);

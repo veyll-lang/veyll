@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.7.8] — 2026-12-25
+
+### Added
+- **Associated Functions & Diagnostic Suggestions** (`veyl-hir`, `veyl-solver`): Added static `Type::fn(...)` resolution for `impl` associated functions across modules and Levenshtein `"did you mean '...'"` hints on unknown function or branch diagnostics.
+
+---
+
 ## [0.7.7] — 2026-12-25
 
 ### Added
