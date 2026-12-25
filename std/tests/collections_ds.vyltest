@@ -59,3 +59,25 @@ test ring_buffer_ops {
   assert xs[0] == 20
   assert xs[2] == 40
 }
+
+test string_set_algebra {
+  let a = strset_insert(strset_insert(strset_new(), "beta"), "alpha")
+  let b = strset_insert(strset_insert(strset_new(), "gamma"), "beta")
+  assert strset_len(a) == 2
+  assert strset_contains(a, "alpha")
+  assert strset_to_list(a) == ["alpha", "beta"]
+
+  let u = strset_union(a, b)
+  assert strset_len(u) == 3
+  assert strset_is_subset(a, u)
+
+  let inter = strset_intersect(a, b)
+  assert strset_to_list(inter) == ["beta"]
+
+  let diff = strset_diff(a, b)
+  assert strset_to_list(diff) == ["alpha"]
+
+  let rem = strset_remove(u, "beta")
+  assert !strset_contains(rem, "beta")
+  assert strset_len(rem) == 2
+}

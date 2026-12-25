@@ -40,4 +40,9 @@ test lamport_and_vector_clocks {
   assert vclock_dominates(vm, va)
   assert vclock_dominates(vm, vb)
   assert !vclock_dominates(va, vb)
+
+  assert vclock_happens_before(va, vm)
+  assert !vclock_happens_before(vm, vm)
+  assert vclock_concurrent(va, vb)
+  assert !vclock_concurrent(va, vm)
 }

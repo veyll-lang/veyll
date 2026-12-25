@@ -209,3 +209,80 @@ pub fn check_prop_pair_int(seed: Int, cases: Int, lo: Int, hi: Int, prop: Fn) : 
     shrunk_counterexample: shrunk,
   }
 }
+
+/// Assert that `xs.len() == expected`.
+pub fn assert_len<T>(xs: List<T>, expected: Int) : Bool {
+  assert xs.len() == expected
+  return true
+}
+
+/// Outcome of a deterministic seeded list-property check with length shrinking.
+pub struct ListPropResult {
+  passed: Bool,
+  cases_run: Int,
+  seed: Int,
+  counterexample: List<Int>,
+  shrunk_counterexample: List<Int>,
+}
+
+fn shrink_failing_list_int(start: List<Int>, prop: Fn) : List<Int> {
+  let cur = start
+  let improved = true
+  for round in 0..32 {
+    if improved && cur.len() > 0 {
+      let prefix = list_slice(cur, 0, cur.len() - 1)
+      let suffix = list_slice(cur, 1, cur.len())
+      if !prop(prefix) {
+        let cur = prefix
+      } else if !prop(suffix) {
+        let cur = suffix
+      } else {
+        let improved = false
+      }
+    }
+  }
+  return cur
+}
+
+/// Check a `List<Int>` property `prop(xs) -> Bool` over `cases` deterministic samples with length up to `max_len`.
+pub fn check_prop_list_int(
+  seed: Int,
+  cases: Int,
+  max_len: Int,
+  lo: Int,
+  hi: Int,
+  prop: Fn
+) : ListPropResult {
+  let rng = rng_from_seed(seed)
+  let passed = true
+  let cases_run = 0
+  let counterexample : List<Int> = []
+  let shrunk : List<Int> = []
+  let len_bound = if max_len < 1 { 1 } else { max_len }
+  for i in 0..cases {
+    if passed {
+      let lstep = rng_next_range(rng, 0, len_bound + 1)
+      let rng = lstep[0]
+      let target_len = lstep[1]
+      let sample : List<Int> = []
+      for j in 0..target_len {
+        let vstep = rng_next_range(rng, lo, hi)
+        let rng = vstep[0]
+        let sample = list_push(sample, vstep[1])
+      }
+      let cases_run = cases_run + 1
+      if !prop(sample) {
+        let passed = false
+        let counterexample = sample
+        let shrunk = shrink_failing_list_int(sample, prop)
+      }
+    }
+  }
+  return ListPropResult {
+    passed: passed,
+    cases_run: cases_run,
+    seed: seed,
+    counterexample: counterexample,
+    shrunk_counterexample: shrunk,
+  }
+}

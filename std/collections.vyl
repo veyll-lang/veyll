@@ -347,3 +347,84 @@ pub fn list_chunk_int(xs: List<Int>, size: Int) : List<List<Int>> {
     return out
   }
 }
+
+// ── StringSet (Ordered Deterministic Set<String>) ─────────────────────────
+
+/// Ordered, deterministic set of `String` elements backed by `Map<String, Int>`.
+pub struct StringSet {
+  entries: Map<String, Int>,
+}
+
+/// Create an empty `StringSet`.
+pub fn strset_new() : StringSet {
+  return StringSet { entries: map_empty() }
+}
+
+/// Insert `val` into `s`.
+pub fn strset_insert(s: StringSet, val: String) : StringSet {
+  return StringSet { entries: map_insert(s.entries, val, 1) }
+}
+
+/// Remove `val` from `s`.
+pub fn strset_remove(s: StringSet, val: String) : StringSet {
+  return StringSet { entries: map_remove(s.entries, val) }
+}
+
+/// Return `true` if `s` contains `val`.
+pub fn strset_contains(s: StringSet, val: String) : Bool {
+  return map_has_key(s.entries, val)
+}
+
+/// Return the number of elements in `s`.
+pub fn strset_len(s: StringSet) : Int {
+  return map_len(s.entries)
+}
+
+/// Return all elements of `s` in canonical sorted order.
+pub fn strset_to_list(s: StringSet) : List<String> {
+  return map_keys(s.entries)
+}
+
+/// Return the union `a ∪ b`.
+pub fn strset_union(a: StringSet, b: StringSet) : StringSet {
+  return StringSet { entries: map_merge(a.entries, b.entries) }
+}
+
+/// Return the intersection `a ∩ b`.
+pub fn strset_intersect(a: StringSet, b: StringSet) : StringSet {
+  let out = strset_new()
+  let ks = strset_to_list(a)
+  let n = ks.len()
+  for i in 0..n {
+    if strset_contains(b, ks[i]) {
+      let out = strset_insert(out, ks[i])
+    }
+  }
+  return out
+}
+
+/// Return the set difference `a \ b`.
+pub fn strset_diff(a: StringSet, b: StringSet) : StringSet {
+  let out = strset_new()
+  let ks = strset_to_list(a)
+  let n = ks.len()
+  for i in 0..n {
+    if !strset_contains(b, ks[i]) {
+      let out = strset_insert(out, ks[i])
+    }
+  }
+  return out
+}
+
+/// Return `true` if every element of `a` is in `b` (`a ⊆ b`).
+pub fn strset_is_subset(a: StringSet, b: StringSet) : Bool {
+  let ks = strset_to_list(a)
+  let n = ks.len()
+  let ok = true
+  for i in 0..n {
+    if !strset_contains(b, ks[i]) {
+      let ok = false
+    }
+  }
+  return ok
+}

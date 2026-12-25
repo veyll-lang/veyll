@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.7.11] — 2026-12-25
+
+### Added
+- **`std::time`, `std::collections` & `std::testing` Expansions** (`std/time.vyl`, `std/collections.vyl`, `std/testing.vyl`): Added `vclock_happens_before` and `vclock_concurrent`, `StringSet` set algebra, and `assert_len<T>` + `ListPropResult`/`check_prop_list_int` with deterministic shrinking.
+
+---
+
 ## [0.7.10] — 2026-12-25
 
 ### Added

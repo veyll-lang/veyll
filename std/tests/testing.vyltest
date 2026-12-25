@@ -53,3 +53,16 @@ test testing_property_generators_and_shrinking {
   assert pair_ok.passed
   assert pair_ok.cases_run == 20
 }
+
+test testing_list_property_and_shrinking {
+  assert assert_len([10, 20, 30], 3)
+
+  let ok_res = check_prop_list_int(11, 15, 5, 0, 50, |xs| xs.len() <= 5)
+  assert ok_res.passed
+  assert ok_res.cases_run == 15
+
+  let fail_res = check_prop_list_int(42, 30, 6, 0, 20, |xs| xs.len() < 3)
+  assert !fail_res.passed
+  assert fail_res.counterexample.len() >= 3
+  assert fail_res.shrunk_counterexample.len() == 3
+}

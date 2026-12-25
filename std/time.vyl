@@ -147,3 +147,13 @@ pub fn vclock_dominates(a: VectorClock, b: VectorClock) : Bool {
   }
   return ok
 }
+
+/// Return `true` if `a` strictly causally precedes `b` (`a <= b` and `!(b <= a)`).
+pub fn vclock_happens_before(a: VectorClock, b: VectorClock) : Bool {
+  return vclock_dominates(b, a) && !vclock_dominates(a, b)
+}
+
+/// Return `true` if `a` and `b` are causally concurrent (neither dominates the other).
+pub fn vclock_concurrent(a: VectorClock, b: VectorClock) : Bool {
+  return !vclock_dominates(a, b) && !vclock_dominates(b, a)
+}
