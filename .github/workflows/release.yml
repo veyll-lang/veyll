@@ -211,7 +211,7 @@ jobs:
           TAG="${{ needs.preflight.outputs.release_tag }}"
           VER="${TAG#v}"
           {
-            echo "# Veyll ${TAG}"
+            echo "# Release ${TAG}"
             echo ""
             awk -v ver="$VER" '
               $0 ~ "^## \\[" ver "\\]" { in_sec=1; next }
@@ -251,7 +251,7 @@ jobs:
           } > RELEASE_NOTES.md
       - uses: softprops/action-gh-release@v2
         with:
-          name: "Veyll ${{ needs.preflight.outputs.release_tag }}"
+          name: "Release ${{ needs.preflight.outputs.release_tag }}"
           body_path: RELEASE_NOTES.md
           files: release-assets/*
           generate_release_notes: true
