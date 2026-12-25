@@ -92,3 +92,43 @@ pub fn map_add_ok_int(res: Result<Int, String>, delta: Int) : Result<Int, String
     Result::Err(e) => Result::Err(e),
   }
 }
+
+/// Transform `Result::Ok(v)` via closure `f(v)`, leaving `Result::Err(e)` untouched.
+pub fn res_map<T, U, E>(res: Result<T, E>, f: Fn) : Result<U, E> {
+  return match res {
+    Result::Ok(v) => Result::Ok(f(v)),
+    Result::Err(e) => Result::Err(e),
+  }
+}
+
+/// Transform `Result::Err(e)` via closure `f(e)`, leaving `Result::Ok(v)` untouched.
+pub fn res_map_err<T, E, F>(res: Result<T, E>, f: Fn) : Result<T, F> {
+  return match res {
+    Result::Ok(v) => Result::Ok(v),
+    Result::Err(e) => Result::Err(f(e)),
+  }
+}
+
+/// Chain a closure `f(v)` returning `Result<U, E>` on `Result::Ok(v)`.
+pub fn res_and_then<T, U, E>(res: Result<T, E>, f: Fn) : Result<U, E> {
+  return match res {
+    Result::Ok(v) => f(v),
+    Result::Err(e) => Result::Err(e),
+  }
+}
+
+/// Recover from `Result::Err(e)` by calling `f(e)` returning `Result<T, F>`.
+pub fn res_or_else<T, E, F>(res: Result<T, E>, f: Fn) : Result<T, F> {
+  return match res {
+    Result::Ok(v) => Result::Ok(v),
+    Result::Err(e) => f(e),
+  }
+}
+
+/// Unwrap `Result::Ok(v)` or compute a fallback from `Result::Err(e)` via `f(e)`.
+pub fn res_unwrap_or_else<T, E>(res: Result<T, E>, f: Fn) : T {
+  return match res {
+    Result::Ok(v) => v,
+    Result::Err(e) => f(e),
+  }
+}

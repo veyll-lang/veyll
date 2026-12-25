@@ -54,3 +54,20 @@ test option_nested_and_transforms {
   assert unwrap_or_int(filter_nonneg_int(Option::Some(5)), -1) == 5
   assert is_none_opt(filter_nonneg_int(Option::Some(-2)))
 }
+
+test option_closure_combinators {
+  let some_5 = Option::Some(5)
+  let none_i : Option<Int> = Option::None
+
+  assert unwrap_or_int(opt_map(some_5, |x| x * 3), 0) == 15
+  assert is_none_opt(opt_map(none_i, |x| x * 3))
+
+  let chained = opt_and_then(some_5, |x| if x > 0 { Option::Some(x + 10) } else { Option::None })
+  assert unwrap_or_int(chained, 0) == 15
+
+  assert unwrap_or_int(opt_filter(some_5, |x| x > 3), 0) == 5
+  assert is_none_opt(opt_filter(some_5, |x| x > 10))
+
+  assert opt_unwrap_or_else(none_i, || 77) == 77
+  assert unwrap_or_int(opt_or_else(none_i, || Option::Some(88)), 0) == 88
+}

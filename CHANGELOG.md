@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.21] — 2026-12-23
+
+Closure-powered combinators for `std::option` and `std::result`.
+
+### Added
+- **`std::option` (`std/option.vyl`):**
+  - Added `opt_map`, `opt_and_then`, `opt_filter`, `opt_unwrap_or_else`, and `opt_or_else`.
+- **`std::result` (`std/result.vyl`):**
+  - Added `res_map`, `res_map_err`, `res_and_then`, `res_or_else`, and `res_unwrap_or_else`.
+- **Tests (`std/tests/option.vyltest`, `std/tests/result.vyltest`):**
+  - Expanded both suites with closure combinator assertions.
+
+---
+
 ## [0.5.20] — 2026-12-23
 
 Standard library quality gates, `examples/orderbook.vyl`, `veyl doc` verification, and deterministic replay checks for `collections`, `string`, `iter`, and `fmt`.

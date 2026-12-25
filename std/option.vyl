@@ -119,3 +119,43 @@ pub fn filter_nonneg_int(opt: Option<Int>) : Option<Int> {
     Option::None => Option::None,
   }
 }
+
+/// Transform the inner value of `Option::Some(v)` using closure `f(v)`.
+pub fn opt_map<T, U>(opt: Option<T>, f: Fn) : Option<U> {
+  return match opt {
+    Option::Some(v) => Option::Some(f(v)),
+    Option::None => Option::None,
+  }
+}
+
+/// Chain a closure `f(v)` that returns `Option<U>` on `Option::Some(v)`.
+pub fn opt_and_then<T, U>(opt: Option<T>, f: Fn) : Option<U> {
+  return match opt {
+    Option::Some(v) => f(v),
+    Option::None => Option::None,
+  }
+}
+
+/// Keep `Option::Some(v)` only if `pred(v)` evaluates to `true`.
+pub fn opt_filter<T>(opt: Option<T>, pred: Fn) : Option<T> {
+  return match opt {
+    Option::Some(v) => if pred(v) { Option::Some(v) } else { Option::None },
+    Option::None => Option::None,
+  }
+}
+
+/// Unwrap `Option::Some(v)` or compute a fallback via zero-arg closure `f()`.
+pub fn opt_unwrap_or_else<T>(opt: Option<T>, f: Fn) : T {
+  return match opt {
+    Option::Some(v) => v,
+    Option::None => f(),
+  }
+}
+
+/// Return `opt` if `Option::Some`, otherwise compute an alternative via `f()`.
+pub fn opt_or_else<T>(opt: Option<T>, f: Fn) : Option<T> {
+  return match opt {
+    Option::Some(v) => Option::Some(v),
+    Option::None => f(),
+  }
+}

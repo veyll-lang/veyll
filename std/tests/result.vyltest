@@ -42,3 +42,22 @@ test result_conversions_and_combinators {
   assert unwrap_or_res(map_add_ok_int(ok1, 5), 0) == 15
   assert is_err_res(map_add_ok_int(err1, 5))
 }
+
+test result_closure_combinators {
+  let ok_v : Result<Int, String> = Result::Ok(10)
+  let err_v : Result<Int, String> = Result::Err("bad")
+
+  assert unwrap_or_res(res_map(ok_v, |x| x * 4), 0) == 40
+  assert is_err_res(res_map(err_v, |x| x * 4))
+
+  let mapped_err = res_map_err(err_v, |e| "err:" + e)
+  assert unwrap_err_or(mapped_err, "") == "err:bad"
+
+  let chained = res_and_then(ok_v, |x| Result::Ok(x + 7))
+  assert unwrap_or_res(chained, 0) == 17
+
+  let recovered = res_or_else(err_v, |_| Result::Ok(99))
+  assert unwrap_or_res(recovered, 0) == 99
+
+  assert res_unwrap_or_else(err_v, |_| 55) == 55
+}
