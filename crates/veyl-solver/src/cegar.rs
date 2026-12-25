@@ -222,12 +222,7 @@ fn classify_step(state_name: &str, rhs: &HirExpr) -> StepKind {
     }
 }
 
-fn is_concrete_reachable(
-    module: &HirModule,
-    state_name: &str,
-    init_val: i64,
-    bound: i64,
-) -> bool {
+fn is_concrete_reachable(module: &HirModule, state_name: &str, init_val: i64, bound: i64) -> bool {
     for b in &module.branches {
         for arm in &b.arms {
             if arm.kind != BranchKind::Commit {

@@ -156,7 +156,14 @@ impl SmtLib2Encoder {
             let flds: Vec<String> = st
                 .fields
                 .iter()
-                .map(|f| format!("({}_{} {})", st.name, f.name, hir_type_to_smt_theory(&f.ty, theory)))
+                .map(|f| {
+                    format!(
+                        "({}_{} {})",
+                        st.name,
+                        f.name,
+                        hir_type_to_smt_theory(&f.ty, theory)
+                    )
+                })
                 .collect();
             out.push_str(&format!(
                 "(declare-datatypes (({} 0)) ((({} {}))))\n",
@@ -398,7 +405,11 @@ fn encode_expr_smt_theory(expr: &HirExpr, tick_sym: &str, theory: SmtTheory) -> 
                 } else {
                     "-"
                 };
-                format!("({} {})", prefix, encode_expr_smt_theory(e, tick_sym, theory))
+                format!(
+                    "({} {})",
+                    prefix,
+                    encode_expr_smt_theory(e, tick_sym, theory)
+                )
             }
             HirUnaryOp::Not => format!("(not {})", encode_expr_smt_theory(e, tick_sym, theory)),
         },
@@ -432,10 +443,18 @@ fn encode_index_smt(idx: &HirTemporalIndex, tick_sym: &str) -> String {
             }
         }
         HirTemporalIndex::Add(l, r) => {
-            format!("(+ {} {})", encode_index_smt(l, tick_sym), encode_index_smt(r, tick_sym))
+            format!(
+                "(+ {} {})",
+                encode_index_smt(l, tick_sym),
+                encode_index_smt(r, tick_sym)
+            )
         }
         HirTemporalIndex::Sub(l, r) => {
-            format!("(- {} {})", encode_index_smt(l, tick_sym), encode_index_smt(r, tick_sym))
+            format!(
+                "(- {} {})",
+                encode_index_smt(l, tick_sym),
+                encode_index_smt(r, tick_sym)
+            )
         }
     }
 }
@@ -579,11 +598,7 @@ impl SolverBackend for BuiltinSymbolicBackend {
                                 AffineStep::Identity => {}
                                 AffineStep::AddConst(c) if c >= 0 => {}
                                 AffineStep::AddConst(c) => {
-                                    let guard = format!(
-                                        "{}(t) >= {}",
-                                        state_name,
-                                        bound - c
-                                    );
+                                    let guard = format!("{}(t) >= {}", state_name, bound - c);
                                     guards.push(guard.clone());
                                     if let Some(g_list) = branch_guards.get_mut(&branch.name) {
                                         g_list.push(guard);
@@ -631,7 +646,10 @@ impl SolverBackend for BuiltinSymbolicBackend {
                                         let mut cex = BTreeMap::new();
                                         cex.insert(format!("{}(t+1)", state_name), v.to_string());
                                         first_cex = Some(cex);
-                                        guards.push(format!("branch `{}` sets {} < {}", branch.name, state_name, bound));
+                                        guards.push(format!(
+                                            "branch `{}` sets {} < {}",
+                                            branch.name, state_name, bound
+                                        ));
                                     }
                                 }
                                 AffineStep::NonLinear => {
@@ -667,7 +685,8 @@ impl SolverBackend for BuiltinSymbolicBackend {
                 proofs.push(ConstraintProof {
                     constraint_name: constraint.name.clone(),
                     status: ProofStatus::Unknown {
-                        reason: "complex invariant verified via bounded concrete solver".to_string(),
+                        reason: "complex invariant verified via bounded concrete solver"
+                            .to_string(),
                     },
                     smt2_script: script,
                 });
@@ -733,7 +752,8 @@ fn analyze_affine_transition(state_name: &str, rhs: &HirExpr) -> AffineStep {
         HirExpr::TemporalAccess(ta) if ta.base == state_name => AffineStep::Identity,
         HirExpr::Literal(HirLiteral::Int(v)) => AffineStep::SetConst(*v),
         HirExpr::Binary(op, l, r) => {
-            let l_is_state = matches!(l.as_ref(), HirExpr::TemporalAccess(ta) if ta.base == state_name);
+            let l_is_state =
+                matches!(l.as_ref(), HirExpr::TemporalAccess(ta) if ta.base == state_name);
             if l_is_state {
                 match (op, r.as_ref()) {
                     (HirBinaryOp::Add, HirExpr::Literal(HirLiteral::Int(c))) => {

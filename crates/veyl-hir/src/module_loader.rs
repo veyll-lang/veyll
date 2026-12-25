@@ -114,7 +114,10 @@ fn load_recursive(
             Item::Mod(m) => {
                 let target = resolve_local_mod(parent_dir, &m.name.0).ok_or_else(|| {
                     vec![Diagnostic::error(
-                        format!("Module '{}' not found (looked for {}.vyl or {}/mod.vyl)", m.name.0, m.name.0, m.name.0),
+                        format!(
+                            "Module '{}' not found (looked for {}.vyl or {}/mod.vyl)",
+                            m.name.0, m.name.0, m.name.0
+                        ),
                         m.span,
                     )
                     .with_file(file_id)
@@ -176,7 +179,11 @@ fn resolve_local_mod(dir: &Path, name: &str) -> Option<PathBuf> {
     None
 }
 
-fn resolve_use_path(dir: &Path, entry_path: &Path, path: &[veyl_syntax::ast::Ident]) -> Option<PathBuf> {
+fn resolve_use_path(
+    dir: &Path,
+    entry_path: &Path,
+    path: &[veyl_syntax::ast::Ident],
+) -> Option<PathBuf> {
     if path.is_empty() {
         return None;
     }

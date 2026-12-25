@@ -389,7 +389,10 @@ fn cmd_check(
 
     if verify {
         let backend = SmtBackendKind::from_str_opt(&smt).ok_or_else(|| {
-            anyhow::anyhow!("Invalid --smt backend '{}': expected auto, z3, cvc5, or builtin", smt)
+            anyhow::anyhow!(
+                "Invalid --smt backend '{}': expected auto, z3, cvc5, or builtin",
+                smt
+            )
         })?;
         match verify_file_with_options(&file, backend, smt_theory, cegar, !no_cache, json) {
             Ok(result) => result.render()?,
@@ -403,7 +406,10 @@ fn cmd_check(
     } else {
         let id_str = timeline.trim_start_matches('#');
         let id: u64 = id_str.parse().map_err(|_| {
-            anyhow::anyhow!("Invalid --timeline value '{}': expected 'all' or a numeric ID", timeline)
+            anyhow::anyhow!(
+                "Invalid --timeline value '{}': expected 'all' or a numeric ID",
+                timeline
+            )
         })?;
         Some(id)
     };
@@ -582,7 +588,10 @@ fn cmd_test(path: PathBuf) -> Result<()> {
         }
     }
 
-    println!("\n  Test result: {} passed · {} failed\n", total_pass, total_fail);
+    println!(
+        "\n  Test result: {} passed · {} failed\n",
+        total_pass, total_fail
+    );
     if total_fail > 0 {
         std::process::exit(1);
     }
@@ -594,7 +603,10 @@ fn cmd_explain(code: String) -> Result<()> {
         println!("\n{}\n", text);
         Ok(())
     } else {
-        eprintln!("Unknown diagnostic code '{}'. Valid codes: E001..E012.", code);
+        eprintln!(
+            "Unknown diagnostic code '{}'. Valid codes: E001..E012.",
+            code
+        );
         std::process::exit(1);
     }
 }
@@ -612,11 +624,17 @@ fn cmd_build(
             AotArch::host_default()
         } else {
             AotArch::from_str_opt(&arch).ok_or_else(|| {
-                anyhow::anyhow!("Invalid --arch '{}': expected host, x86_64, or aarch64", arch)
+                anyhow::anyhow!(
+                    "Invalid --arch '{}': expected host, x86_64, or aarch64",
+                    arch
+                )
             })?
         };
         let aot_format = AotFormat::from_str_opt(&format).ok_or_else(|| {
-            anyhow::anyhow!("Invalid --format '{}': expected auto, pe, elf, or obj", format)
+            anyhow::anyhow!(
+                "Invalid --format '{}': expected auto, pe, elf, or obj",
+                format
+            )
         })?;
         BuildTarget::Aot {
             arch: aot_arch,
@@ -676,9 +694,8 @@ fn cmd_bench(file: PathBuf, iterations: usize, threads: usize) -> Result<()> {
 }
 
 fn cmd_doc(file: PathBuf, format: String, out: Option<PathBuf>) -> Result<()> {
-    let fmt = DocFormat::from_str_opt(&format).ok_or_else(|| {
-        anyhow::anyhow!("Invalid --format '{}': expected md or html", format)
-    })?;
+    let fmt = DocFormat::from_str_opt(&format)
+        .ok_or_else(|| anyhow::anyhow!("Invalid --format '{}': expected md or html", format))?;
     match doc_file(&file, fmt, out.as_deref()) {
         Ok(out_path) => {
             println!(

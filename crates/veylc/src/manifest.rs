@@ -80,14 +80,20 @@ pub fn load_manifest(project_dir: &Path) -> Result<VeylManifest, Vec<String>> {
             e
         )]
     })?;
-    toml::from_str::<VeylManifest>(&raw)
-        .map_err(|e| vec![format!("Invalid TOML in '{}': {}", manifest_path.display(), e)])
+    toml::from_str::<VeylManifest>(&raw).map_err(|e| {
+        vec![format!(
+            "Invalid TOML in '{}': {}",
+            manifest_path.display(),
+            e
+        )]
+    })
 }
 
 /// Resolve `veyl.toml` and all transitive dependencies into a deterministic `VylLockfile`.
 pub fn resolve_manifest(project_dir: &Path) -> Result<VeylLockfile, Vec<String>> {
     let root_manifest = load_manifest(project_dir)?;
-    let canon_root = std::fs::canonicalize(project_dir).unwrap_or_else(|_| project_dir.to_path_buf());
+    let canon_root =
+        std::fs::canonicalize(project_dir).unwrap_or_else(|_| project_dir.to_path_buf());
     let root_checksum = compute_package_checksum(&canon_root)?;
 
     let mut packages = BTreeMap::new();
@@ -108,7 +114,10 @@ pub fn resolve_manifest(project_dir: &Path) -> Result<VeylLockfile, Vec<String>>
 
     Ok(VeylLockfile {
         version: 1,
-        root_package: format!("{}@{}", root_manifest.package.name, root_manifest.package.version),
+        root_package: format!(
+            "{}@{}",
+            root_manifest.package.name, root_manifest.package.version
+        ),
         root_checksum,
         packages,
     })
@@ -236,8 +245,13 @@ pub fn verify_lockfile(project_dir: &Path) -> Result<VeylLockfile, Vec<String>> 
             e
         )]
     })?;
-    let existing: VeylLockfile = toml::from_str(&raw)
-        .map_err(|e| vec![format!("Invalid veyl.lock '{}': {}", lock_path.display(), e)])?;
+    let existing: VeylLockfile = toml::from_str(&raw).map_err(|e| {
+        vec![format!(
+            "Invalid veyl.lock '{}': {}",
+            lock_path.display(),
+            e
+        )]
+    })?;
     let fresh = resolve_manifest(project_dir)?;
     if existing != fresh {
         return Err(vec![format!(

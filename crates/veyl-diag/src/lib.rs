@@ -1,12 +1,12 @@
 //! veyl-diag — Structured compiler & constraint violation diagnostics.
 
 pub mod a11y;
-pub mod render;
 pub mod codespan;
+pub mod render;
 
-use veyl_syntax::span::{Span, FileId};
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use veyl_syntax::span::{FileId, Span};
 
 /// Diagnostic severity levels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,11 +119,19 @@ pub enum LabelStyle {
 
 impl Label {
     pub fn primary(span: Span, message: impl Into<String>) -> Self {
-        Self { span, message: message.into(), style: LabelStyle::Primary }
+        Self {
+            span,
+            message: message.into(),
+            style: LabelStyle::Primary,
+        }
     }
 
     pub fn secondary(span: Span, message: impl Into<String>) -> Self {
-        Self { span, message: message.into(), style: LabelStyle::Secondary }
+        Self {
+            span,
+            message: message.into(),
+            style: LabelStyle::Secondary,
+        }
     }
 }
 
@@ -141,7 +149,9 @@ impl DiagnosticEmitter {
     }
 
     pub fn add_file(&mut self, file_id: FileId, source: String) {
-        self.file_names.entry(file_id).or_insert_with(|| format!("file_{}.vyl", file_id.0));
+        self.file_names
+            .entry(file_id)
+            .or_insert_with(|| format!("file_{}.vyl", file_id.0));
         self.files.insert(file_id, source);
     }
 
@@ -155,7 +165,9 @@ impl DiagnosticEmitter {
     }
 
     pub fn has_errors(&self) -> bool {
-        self.diagnostics.iter().any(|d| d.severity == Severity::Error)
+        self.diagnostics
+            .iter()
+            .any(|d| d.severity == Severity::Error)
     }
 
     pub fn diagnostics(&self) -> &[Diagnostic] {
@@ -163,7 +175,13 @@ impl DiagnosticEmitter {
     }
 
     pub fn render(&self, writer: &mut dyn std::io::Write, color: bool) -> std::io::Result<()> {
-        render::render_diagnostics_with_names(writer, &self.diagnostics, &self.files, &self.file_names, color)
+        render::render_diagnostics_with_names(
+            writer,
+            &self.diagnostics,
+            &self.files,
+            &self.file_names,
+            color,
+        )
     }
 
     pub fn render_json(&self) -> serde_json::Value {
@@ -176,11 +194,11 @@ impl DiagnosticEmitter {
 /// Geometric markers for constraint/timeline status (accessibility).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusMarker {
-    Satisfied,    // ●
-    Branched,     // ▲
-    Violated,     // ✕
-    Converged,    // ◐
-    Pruned,       // ▼
+    Satisfied, // ●
+    Branched,  // ▲
+    Violated,  // ✕
+    Converged, // ◐
+    Pruned,    // ▼
 }
 
 impl StatusMarker {
@@ -202,11 +220,41 @@ impl StatusMarker {
 
     pub fn color(&self, dark: bool) -> &'static str {
         match self {
-            StatusMarker::Satisfied => if dark { "#34D399" } else { "#0F8A5F" },      // Verified Mint
-            StatusMarker::Branched => if dark { "#E5A93C" } else { "#B57812" },       // Constraint Amber
-            StatusMarker::Violated => if dark { "#F45B69" } else { "#CC2936" },       // Violation Coral
-            StatusMarker::Converged => if dark { "#2CC7D0" } else { "#0D8A94" },      // Phase Cyan
-            StatusMarker::Pruned => if dark { "#F45B69" } else { "#CC2936" },         // Violation Coral
+            StatusMarker::Satisfied => {
+                if dark {
+                    "#34D399"
+                } else {
+                    "#0F8A5F"
+                }
+            } // Verified Mint
+            StatusMarker::Branched => {
+                if dark {
+                    "#E5A93C"
+                } else {
+                    "#B57812"
+                }
+            } // Constraint Amber
+            StatusMarker::Violated => {
+                if dark {
+                    "#F45B69"
+                } else {
+                    "#CC2936"
+                }
+            } // Violation Coral
+            StatusMarker::Converged => {
+                if dark {
+                    "#2CC7D0"
+                } else {
+                    "#0D8A94"
+                }
+            } // Phase Cyan
+            StatusMarker::Pruned => {
+                if dark {
+                    "#F45B69"
+                } else {
+                    "#CC2936"
+                }
+            } // Violation Coral
         }
     }
 }
@@ -303,7 +351,11 @@ mod tests {
 
         let mut emitter = DiagnosticEmitter::new();
         let fid = FileId::new(0);
-        emitter.add_named_file(fid, "examples/ledger.vyl", "state Balance(t) : Int = 1000\n".to_string());
+        emitter.add_named_file(
+            fid,
+            "examples/ledger.vyl",
+            "state Balance(t) : Int = 1000\n".to_string(),
+        );
         let span = Span::new(
             ByteIndex(6),
             ByteIndex(13),

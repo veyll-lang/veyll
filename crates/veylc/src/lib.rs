@@ -22,7 +22,9 @@ use veyl_hir::{
 use veyl_mir::{lower_hir_to_mir, optimize_mir, MirOptimizationStats};
 use veyl_query::{PersistedQueryCache, QueryDatabase};
 use veyl_runtime::{
-    trace_format::{TraceBranchEvent, TraceConverged, TraceDiff, TracePruned, TraceTick, TraceTimeline},
+    trace_format::{
+        TraceBranchEvent, TraceConverged, TraceDiff, TracePruned, TraceTick, TraceTimeline,
+    },
     Timeline, TimelineId, TimelineVM, VylTrace,
 };
 use veyl_solver::{
@@ -53,7 +55,14 @@ pub fn verify_file(
     use_cache: bool,
     json_output: bool,
 ) -> Result<VerifyResult, Vec<Diagnostic>> {
-    verify_file_with_options(path, backend, SmtTheory::Standard, false, use_cache, json_output)
+    verify_file_with_options(
+        path,
+        backend,
+        SmtTheory::Standard,
+        false,
+        use_cache,
+        json_output,
+    )
 }
 
 /// Symbolically verify temporal invariants with explicit SMT theory and optional CEGAR pass.
@@ -99,8 +108,12 @@ pub fn emit_mir(path: &Path, optimize: bool) -> Result<String, Vec<Diagnostic>> 
         let rep = verify_module(&hir, SmtBackendKind::Auto, true).ok();
         let _ = optimize_mir(&mut mir, rep.as_ref());
     }
-    serde_json::to_string_pretty(&mir)
-        .map_err(|e| vec![Diagnostic::error(format!("Failed to serialize MIR: {}", e), Span::default())])
+    serde_json::to_string_pretty(&mir).map_err(|e| {
+        vec![Diagnostic::error(
+            format!("Failed to serialize MIR: {}", e),
+            Span::default(),
+        )]
+    })
 }
 
 /// Generate Markdown or HTML documentation from `///` doc comments in a `.vyl` file.
@@ -155,9 +168,18 @@ impl BuildTarget {
             BuildTarget::Bytecode => "bytecode (.vylc)",
             BuildTarget::Wasm32 => "wasm32 (.wasm)",
             BuildTarget::Native => "native (C99)",
-            BuildTarget::Aot { format: AotFormat::Pe64, .. } => "native AOT (PE32+ .exe)",
-            BuildTarget::Aot { format: AotFormat::Elf64, .. } => "native AOT (ELF64)",
-            BuildTarget::Aot { format: AotFormat::Object, .. } => "native AOT (ELF64 .o)",
+            BuildTarget::Aot {
+                format: AotFormat::Pe64,
+                ..
+            } => "native AOT (PE32+ .exe)",
+            BuildTarget::Aot {
+                format: AotFormat::Elf64,
+                ..
+            } => "native AOT (ELF64)",
+            BuildTarget::Aot {
+                format: AotFormat::Object,
+                ..
+            } => "native AOT (ELF64 .o)",
         }
     }
 }
@@ -306,7 +328,10 @@ impl VerifyResult {
                         method
                     )?;
                 }
-                ProofStatus::Conditional { guard, counterexample } => {
+                ProofStatus::Conditional {
+                    guard,
+                    counterexample,
+                } => {
                     writeln!(
                         stdout,
                         "  {} constraint `{}`   {} CONDITIONAL  requires: {}",
@@ -320,10 +345,17 @@ impl VerifyResult {
                             .iter()
                             .map(|(k, v)| format!("{}={}", k, v))
                             .collect();
-                        writeln!(stdout, "     └─ counterexample if violated: {}", cex.join(", "))?;
+                        writeln!(
+                            stdout,
+                            "     └─ counterexample if violated: {}",
+                            cex.join(", ")
+                        )?;
                     }
                 }
-                ProofStatus::Refuted { tick, counterexample } => {
+                ProofStatus::Refuted {
+                    tick,
+                    counterexample,
+                } => {
                     let cex: Vec<String> = counterexample
                         .iter()
                         .map(|(k, v)| format!("{}={}", k, v))
@@ -434,7 +466,12 @@ impl VerifyResult {
         if !self.report.param_bounds.is_empty() {
             writeln!(stdout, "\n  Parametric branch safety bounds:")?;
             for b in &self.report.param_bounds {
-                writeln!(stdout, "    • branch `{}`: {}", b.branch_name, b.param_guards.join(" && "))?;
+                writeln!(
+                    stdout,
+                    "    • branch `{}`: {}",
+                    b.branch_name,
+                    b.param_guards.join(" && ")
+                )?;
             }
         }
         writeln!(stdout)?;
@@ -454,15 +491,17 @@ pub fn save_trace_file(path: &Path, out_path: &Path) -> Result<VylTrace, Vec<Dia
         for t in tl.store.all_ticks() {
             let root_hash = tl.store.get_hash(t).to_string();
             let values = tl.store.get_all_at_tick(t);
-            let branch_event = tl.branch_history.iter().find(|ev| ev.tick == t).map(|ev| {
-                TraceBranchEvent {
-                    branch_name: ev.branch_name.clone(),
-                    arm_kind: match ev.arm_kind {
-                        BranchKind::Commit => "commit".to_string(),
-                        BranchKind::Revert => "revert".to_string(),
-                    },
-                }
-            });
+            let branch_event =
+                tl.branch_history
+                    .iter()
+                    .find(|ev| ev.tick == t)
+                    .map(|ev| TraceBranchEvent {
+                        branch_name: ev.branch_name.clone(),
+                        arm_kind: match ev.arm_kind {
+                            BranchKind::Commit => "commit".to_string(),
+                            BranchKind::Revert => "revert".to_string(),
+                        },
+                    });
             ticks.push(TraceTick {
                 tick: t,
                 root_hash,
@@ -508,8 +547,12 @@ pub fn save_trace_file(path: &Path, out_path: &Path) -> Result<VylTrace, Vec<Dia
     let json = trace
         .to_json()
         .map_err(|e| vec![Diagnostic::error(e, Span::default())])?;
-    std::fs::write(out_path, json)
-        .map_err(|e| vec![Diagnostic::error(format!("Failed to write trace: {}", e), Span::default())])?;
+    std::fs::write(out_path, json).map_err(|e| {
+        vec![Diagnostic::error(
+            format!("Failed to write trace: {}", e),
+            Span::default(),
+        )]
+    })?;
     Ok(trace)
 }
 
@@ -526,13 +569,12 @@ pub fn replay_trace_file(
             Span::default(),
         )]
     })?;
-    let trace = VylTrace::from_json(&raw).map_err(|e| vec![Diagnostic::error(e, Span::default())])?;
+    let trace =
+        VylTrace::from_json(&raw).map_err(|e| vec![Diagnostic::error(e, Span::default())])?;
     let verified_ticks = if verify {
-        Some(
-            trace
-                .verify_integrity()
-                .map_err(|e| vec![Diagnostic::error(e, Span::default()).with_code(codes::REPLAY_HASH_MISMATCH)])?,
-        )
+        Some(trace.verify_integrity().map_err(|e| {
+            vec![Diagnostic::error(e, Span::default()).with_code(codes::REPLAY_HASH_MISMATCH)]
+        })?)
     } else {
         None
     };
@@ -590,8 +632,18 @@ impl TraceReplayResult {
                         continue;
                     }
                 }
-                let vals: Vec<String> = t.values.iter().map(|(k, v)| format!("{}={}", k, v)).collect();
-                writeln!(stdout, "    t={:02}  {}  [{}]", t.tick, t.root_hash, vals.join(", "))?;
+                let vals: Vec<String> = t
+                    .values
+                    .iter()
+                    .map(|(k, v)| format!("{}={}", k, v))
+                    .collect();
+                writeln!(
+                    stdout,
+                    "    t={:02}  {}  [{}]",
+                    t.tick,
+                    t.root_hash,
+                    vals.join(", ")
+                )?;
             }
         }
         writeln!(stdout)?;
@@ -602,8 +654,12 @@ impl TraceReplayResult {
 /// Emit HIR as formatted JSON.
 pub fn emit_ir(path: &Path) -> Result<String, Vec<Diagnostic>> {
     let hir = compile_file(path)?;
-    serde_json::to_string_pretty(&hir)
-        .map_err(|e| vec![Diagnostic::error(format!("Failed to serialize IR: {}", e), Span::default())])
+    serde_json::to_string_pretty(&hir).map_err(|e| {
+        vec![Diagnostic::error(
+            format!("Failed to serialize IR: {}", e),
+            Span::default(),
+        )]
+    })
 }
 
 /// Check a `.vyl` file (parse, type-check, verify temporal constraints).
@@ -622,7 +678,13 @@ pub fn check_file_with_threads(
     json_output: bool,
     threads: usize,
 ) -> Result<CheckResult, Vec<Diagnostic>> {
-    check_file_with_options(path, timeline_filter, json_output, threads, SolverLimits::default())
+    check_file_with_options(
+        path,
+        timeline_filter,
+        json_output,
+        threads,
+        SolverLimits::default(),
+    )
 }
 
 /// Check a `.vyl` file with explicit thread count and solver resource limits.
@@ -668,10 +730,8 @@ pub fn diff_trace_files(left_path: &Path, right_path: &Path) -> Result<TraceDiff
             Span::default(),
         )]
     })?;
-    let l = VylTrace::from_json(&l_raw)
-        .map_err(|e| vec![Diagnostic::error(e, Span::default())])?;
-    let r = VylTrace::from_json(&r_raw)
-        .map_err(|e| vec![Diagnostic::error(e, Span::default())])?;
+    let l = VylTrace::from_json(&l_raw).map_err(|e| vec![Diagnostic::error(e, Span::default())])?;
+    let r = VylTrace::from_json(&r_raw).map_err(|e| vec![Diagnostic::error(e, Span::default())])?;
     Ok(l.diff(&r))
 }
 
@@ -712,12 +772,21 @@ impl CheckResult {
     fn render_human(&self) -> std::io::Result<()> {
         let mut stdout = StandardStream::stdout(ColorChoice::Always);
 
-        writeln!(stdout, "\n  VEYLL {} · temporal constraint verifier\n", env!("CARGO_PKG_VERSION"))?;
+        writeln!(
+            stdout,
+            "\n  VEYLL {} · temporal constraint verifier\n",
+            env!("CARGO_PKG_VERSION")
+        )?;
 
         let constraint_summary = if self.hir.constraints.is_empty() {
             "no constraints".to_string()
         } else {
-            let names: Vec<&str> = self.hir.constraints.iter().map(|c| c.name.as_str()).collect();
+            let names: Vec<&str> = self
+                .hir
+                .constraints
+                .iter()
+                .map(|c| c.name.as_str())
+                .collect();
             format!("{} satisfied", names.join(", "))
         };
 
@@ -838,7 +907,10 @@ impl CheckResult {
     }
 
     fn is_converged(&self, timeline_id: &TimelineId) -> bool {
-        self.solve_result.converged.iter().any(|c| &c.from == timeline_id)
+        self.solve_result
+            .converged
+            .iter()
+            .any(|c| &c.from == timeline_id)
     }
 }
 
@@ -885,9 +957,18 @@ impl RunResult {
         let mut stdout = StandardStream::stdout(ColorChoice::Always);
 
         if let Some(tick) = self.replayed_tick {
-            writeln!(stdout, "\n  VEYLL {} · deterministic replay (at t={:02})\n", env!("CARGO_PKG_VERSION"), tick)?;
+            writeln!(
+                stdout,
+                "\n  VEYLL {} · deterministic replay (at t={:02})\n",
+                env!("CARGO_PKG_VERSION"),
+                tick
+            )?;
         } else {
-            writeln!(stdout, "\n  VEYLL {} · deterministic execution\n", env!("CARGO_PKG_VERSION"))?;
+            writeln!(
+                stdout,
+                "\n  VEYLL {} · deterministic execution\n",
+                env!("CARGO_PKG_VERSION")
+            )?;
         }
 
         let total = self.timelines.len();
@@ -934,7 +1015,11 @@ impl TraceResult {
         spec.set_fg(Some(Color::Magenta));
         spec.set_bold(true);
         stdout.set_color(&spec)?;
-        writeln!(stdout, "\n  VEYLL {} · temporal trace", env!("CARGO_PKG_VERSION"))?;
+        writeln!(
+            stdout,
+            "\n  VEYLL {} · temporal trace",
+            env!("CARGO_PKG_VERSION")
+        )?;
         stdout.reset()?;
         writeln!(stdout)?;
 
@@ -997,7 +1082,13 @@ impl TraceResult {
                     let vals = timeline.store.get_all_at_tick(0);
                     let summary: Vec<String> =
                         vals.iter().map(|(k, v)| format!("{}={}", k, v)).collect();
-                    writeln!(stdout, "    ├─ t={:02}{}  {}", tick, event_label, summary.join(", "))?;
+                    writeln!(
+                        stdout,
+                        "    ├─ t={:02}{}  {}",
+                        tick,
+                        event_label,
+                        summary.join(", ")
+                    )?;
                 } else {
                     let diffs = timeline.store.diff(tick - 1, tick);
                     let diff_str = if diffs.is_empty() {
@@ -1020,7 +1111,11 @@ impl TraceResult {
                             .join(", ")
                     };
                     let prefix = if tick == max_t { "└─" } else { "├─" };
-                    writeln!(stdout, "    {} t={:02}{}  {}", prefix, tick, event_label, diff_str)?;
+                    writeln!(
+                        stdout,
+                        "    {} t={:02}{}  {}",
+                        prefix, tick, event_label, diff_str
+                    )?;
                 }
             }
         }
@@ -1198,7 +1293,9 @@ fn format_hir_expr(expr: &HirExpr) -> String {
             }
         }
         HirExpr::If { cond, .. } => format!("if {} {{ ... }}", format_hir_expr(cond)),
-        HirExpr::Match { scrutinee, .. } => format!("match {} {{ ... }}", format_hir_expr(scrutinee)),
+        HirExpr::Match { scrutinee, .. } => {
+            format!("match {} {{ ... }}", format_hir_expr(scrutinee))
+        }
     }
 }
 

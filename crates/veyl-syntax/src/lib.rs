@@ -9,7 +9,7 @@ pub mod span;
 use ast::*;
 use lexer::Lexer;
 use parser::Parser;
-use span::{Span, FileId};
+use span::{FileId, Span};
 
 /// Parse a .vyl source file into an AST with diagnostics.
 pub fn parse_file(file_id: FileId, source: &str) -> ParseResult<Module> {
@@ -104,11 +104,19 @@ fn main() {
     fn test_parse_pendulum_and_consensus() {
         let pendulum = include_str!("../../../examples/pendulum.vyl");
         let res_p = parse_file(FileId::new(0), pendulum);
-        assert!(res_p.errors.is_empty(), "pendulum parse errors: {:?}", res_p.errors);
+        assert!(
+            res_p.errors.is_empty(),
+            "pendulum parse errors: {:?}",
+            res_p.errors
+        );
 
         let consensus = include_str!("../../../examples/consensus.vyl");
         let res_c = parse_file(FileId::new(1), consensus);
-        assert!(res_c.errors.is_empty(), "consensus parse errors: {:?}", res_c.errors);
+        assert!(
+            res_c.errors.is_empty(),
+            "consensus parse errors: {:?}",
+            res_c.errors
+        );
     }
 
     #[test]
@@ -210,11 +218,47 @@ test method_syntax {
     #[test]
     fn test_parser_fuzz_never_panics() {
         const FRAGMENTS: &[&str] = &[
-            "state ", "constraint ", "invariant ", "branch ", "fn ", "struct ", "enum ",
-            "trait ", "impl ", "match ", "if ", "else ", "for ", "while ", "return ",
-            "requires ", "ensures ", "modifies ", "forall ", "exists ", "t + 1", "~>",
-            "{", "}", "(", ")", "[", "]", "=>", "::", ":", ",", ";", "1_000", "3.14_15",
-            "\"unterminated", "/* comment", "// line\n", "x", "Balance", "Result::Ok(1)",
+            "state ",
+            "constraint ",
+            "invariant ",
+            "branch ",
+            "fn ",
+            "struct ",
+            "enum ",
+            "trait ",
+            "impl ",
+            "match ",
+            "if ",
+            "else ",
+            "for ",
+            "while ",
+            "return ",
+            "requires ",
+            "ensures ",
+            "modifies ",
+            "forall ",
+            "exists ",
+            "t + 1",
+            "~>",
+            "{",
+            "}",
+            "(",
+            ")",
+            "[",
+            "]",
+            "=>",
+            "::",
+            ":",
+            ",",
+            ";",
+            "1_000",
+            "3.14_15",
+            "\"unterminated",
+            "/* comment",
+            "// line\n",
+            "x",
+            "Balance",
+            "Result::Ok(1)",
         ];
         let mut seed: u64 = 0x5645_594c_4c5f_3038;
         for case_idx in 0..200 {

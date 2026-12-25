@@ -1,5 +1,7 @@
 //! Hand-written recursive-descent parser for Veyll v0.2.
 
+#![allow(clippy::result_large_err)]
+
 use crate::ast::*;
 use crate::lexer::Token;
 use crate::span::{ByteIndex, FileId, SourceFile, Span};
@@ -16,7 +18,8 @@ pub struct Parser {
 
 impl Parser {
     pub fn new(file_id: FileId, source: &str, tokens: Vec<(Token, Span)>) -> Self {
-        let source_file = SourceFile::new(file_id, format!("file_{}", file_id.0), source.to_string());
+        let source_file =
+            SourceFile::new(file_id, format!("file_{}", file_id.0), source.to_string());
         Self {
             file_id,
             source: source.to_string(),
@@ -86,7 +89,9 @@ impl Parser {
                 self.advance();
                 s
             }
-            _ => return Err(self.error("Expected string literal in @intrinsic(\"...\")".to_string())),
+            _ => {
+                return Err(self.error("Expected string literal in @intrinsic(\"...\")".to_string()))
+            }
         };
         self.consume(Token::RParen, "Expected ')' after @intrinsic argument")?;
         Ok(Some(intrinsic_name))
@@ -113,7 +118,9 @@ impl Parser {
         }
 
         if intrinsic.is_some() && !matches!(self.current_token(), Token::Fn) {
-            return Err(self.error("@intrinsic(...) is only supported on fn declarations".to_string()));
+            return Err(
+                self.error("@intrinsic(...) is only supported on fn declarations".to_string())
+            );
         }
 
         match self.current_token() {
@@ -125,9 +132,13 @@ impl Parser {
             Token::Enum => self.parse_enum_decl(is_pub, doc).map(Item::Enum),
             Token::Trait => self.parse_trait_decl(is_pub, doc).map(Item::Trait),
             Token::Impl => self.parse_impl_decl(doc).map(Item::Impl),
-            Token::Constraint | Token::Invariant => self.parse_constraint_decl(doc).map(Item::Constraint),
+            Token::Constraint | Token::Invariant => {
+                self.parse_constraint_decl(doc).map(Item::Constraint)
+            }
             Token::Branch => self.parse_branch_decl(is_pub, doc).map(Item::Branch),
-            Token::Fn => self.parse_function_decl(is_pub, doc, intrinsic).map(Item::Function),
+            Token::Fn => self
+                .parse_function_decl(is_pub, doc, intrinsic)
+                .map(Item::Function),
             Token::Test => self.parse_test_decl().map(Item::Test),
             Token::Let => self.parse_let_stmt().map(Item::Let),
             _ => Err(self.error(format!("Unexpected token: {}", self.current_token()))),
@@ -230,7 +241,11 @@ impl Parser {
         Ok(params)
     }
 
-    fn parse_struct_decl(&mut self, is_pub: bool, doc: Vec<String>) -> Result<StructDecl, Diagnostic> {
+    fn parse_struct_decl(
+        &mut self,
+        is_pub: bool,
+        doc: Vec<String>,
+    ) -> Result<StructDecl, Diagnostic> {
         let start_span = self.current_span();
         self.consume(Token::Struct, "Expected 'struct'")?;
         let name = self.consume_ident("Expected struct name")?;
@@ -316,7 +331,11 @@ impl Parser {
         })
     }
 
-    fn parse_trait_decl(&mut self, is_pub: bool, doc: Vec<String>) -> Result<TraitDecl, Diagnostic> {
+    fn parse_trait_decl(
+        &mut self,
+        is_pub: bool,
+        doc: Vec<String>,
+    ) -> Result<TraitDecl, Diagnostic> {
         let start_span = self.current_span();
         self.consume(Token::Trait, "Expected 'trait'")?;
         let name = self.consume_ident("Expected trait name")?;
@@ -392,7 +411,11 @@ impl Parser {
         })
     }
 
-    fn parse_const_decl(&mut self, is_pub: bool, doc: Vec<String>) -> Result<ConstDecl, Diagnostic> {
+    fn parse_const_decl(
+        &mut self,
+        is_pub: bool,
+        doc: Vec<String>,
+    ) -> Result<ConstDecl, Diagnostic> {
         let start_span = self.current_span();
         self.consume(Token::Const, "Expected 'const'")?;
         let name = self.consume_ident("Expected constant name")?;
@@ -412,7 +435,11 @@ impl Parser {
         })
     }
 
-    fn parse_state_decl(&mut self, is_pub: bool, doc: Vec<String>) -> Result<StateDecl, Diagnostic> {
+    fn parse_state_decl(
+        &mut self,
+        is_pub: bool,
+        doc: Vec<String>,
+    ) -> Result<StateDecl, Diagnostic> {
         let start_span = self.current_span();
         self.consume(Token::State, "Expected 'state'")?;
         let name = self.consume_ident("Expected state name")?;
@@ -493,7 +520,11 @@ impl Parser {
         })
     }
 
-    fn parse_branch_decl(&mut self, is_pub: bool, doc: Vec<String>) -> Result<BranchDecl, Diagnostic> {
+    fn parse_branch_decl(
+        &mut self,
+        is_pub: bool,
+        doc: Vec<String>,
+    ) -> Result<BranchDecl, Diagnostic> {
         let start_span = self.current_span();
         self.consume(Token::Branch, "Expected 'branch'")?;
         let name = self.consume_ident("Expected branch name")?;
@@ -596,7 +627,8 @@ impl Parser {
             loop {
                 let param_span = self.current_span();
                 let param_name = self.consume_ident("Expected parameter name")?;
-                let ty = if param_name.0 == "self" && !matches!(self.current_token(), Token::Colon) {
+                let ty = if param_name.0 == "self" && !matches!(self.current_token(), Token::Colon)
+                {
                     Type::Custom(Ident::new("Self"))
                 } else {
                     self.consume(Token::Colon, "Expected ':'")?;
@@ -1467,12 +1499,7 @@ impl Parser {
                     Type::Custom(ident)
                 }
             }
-            _ => {
-                return Err(self.error(format!(
-                    "Expected type, got {}",
-                    self.current_token()
-                )))
-            }
+            _ => return Err(self.error(format!("Expected type, got {}", self.current_token()))),
         };
 
         if matches!(self.current_token(), Token::LParen) {
@@ -1618,7 +1645,7 @@ use std::math::{clamp, Pi as PI, square,}
                 assert_eq!(u.items[0].0 .0, "clamp");
                 assert_eq!(u.items[1].0 .0, "Pi");
                 assert_eq!(u.items[1].1.as_ref().unwrap().0, "PI");
-        assert_eq!(u.items[2].0 .0, "square");
+                assert_eq!(u.items[2].0 .0, "square");
             }
             other => panic!("Expected Use item, got {:?}", other),
         }

@@ -106,11 +106,10 @@ impl DebugSession {
         for tl in trace.timelines {
             timelines.insert(tl.id, tl);
         }
-        let first_id = timelines
-            .keys()
-            .next()
-            .copied()
-            .ok_or_else(|| "Cannot start DebugSession: no valid timelines in trace".to_string())?;
+        let first_id =
+            timelines.keys().next().copied().ok_or_else(|| {
+                "Cannot start DebugSession: no valid timelines in trace".to_string()
+            })?;
         Ok(Self {
             timelines,
             pruned: trace.pruned,
@@ -166,10 +165,7 @@ impl DebugSession {
 
     /// Emit the initial `SessionStarted` event.
     pub fn start_event(&self) -> TraceStreamEvent {
-        let max_tick = self
-            .active_trace()
-            .map(|tl| tl.max_tick)
-            .unwrap_or(0);
+        let max_tick = self.active_trace().map(|tl| tl.max_tick).unwrap_or(0);
         TraceStreamEvent::SessionStarted {
             timeline_id: self.active_timeline,
             max_tick,

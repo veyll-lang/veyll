@@ -344,14 +344,25 @@ pub enum Quantifier {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HirBinaryOp {
-    Add, Sub, Mul, Div, Mod,
-    Eq, Ne, Lt, Le, Gt, Ge,
-    And, Or,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Mod,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    And,
+    Or,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HirUnaryOp {
-    Neg, Not,
+    Neg,
+    Not,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -438,7 +449,10 @@ fn main() {
         assert_eq!(hir.constraints.len(), 1);
         assert_eq!(hir.branches.len(), 1);
         assert_eq!(hir.functions.len(), 1);
-        assert_eq!(hir.branches[0].arms[0].transitions[0].invertibility, Invertibility::Exact);
+        assert_eq!(
+            hir.branches[0].arms[0].transitions[0].invertibility,
+            Invertibility::Exact
+        );
 
         let pendulum = include_str!("../../../examples/pendulum.vyl");
         let parsed_p = parse_file(FileId::new(1), pendulum);
@@ -554,7 +568,9 @@ fn main() {
 "#;
         let p2 = parse_file(FileId::new(0), typo_src);
         let errs = lower_module(p2.module).unwrap_err();
-        assert!(errs.iter().any(|d| d.message.contains("did you mean 'compute_sum'")));
+        assert!(errs
+            .iter()
+            .any(|d| d.message.contains("did you mean 'compute_sum'")));
     }
 
     #[test]

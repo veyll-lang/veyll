@@ -56,12 +56,20 @@ mod tests {
             },
         );
         let mut vm = TimelineVM::from_timelines(timelines);
-        assert!(matches!(vm.step_forward(TimelineId::new(1)), StepResult::Success));
+        assert!(matches!(
+            vm.step_forward(TimelineId::new(1)),
+            StepResult::Success
+        ));
         assert_eq!(vm.get_timeline(TimelineId::new(1)).unwrap().current_tick, 1);
-        assert!(matches!(vm.step_backward(TimelineId::new(1)), StepResult::Success));
+        assert!(matches!(
+            vm.step_backward(TimelineId::new(1)),
+            StepResult::Success
+        ));
         assert_eq!(vm.get_timeline(TimelineId::new(1)).unwrap().current_tick, 0);
 
-        let (replayed, tick) = vm.replay_by_query(&h0.short()).expect("replay should succeed");
+        let (replayed, tick) = vm
+            .replay_by_query(&h0.short())
+            .expect("replay should succeed");
         assert_eq!(tick, 0);
         assert_eq!(replayed.store.max_tick(), 0);
         assert!(vm.replay_by_query("0xdead..beef").is_err());

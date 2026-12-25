@@ -1,11 +1,14 @@
 //! Codespan integration for rich diagnostic rendering.
 
-use codespan_reporting::diagnostic::{Diagnostic as CsDiagnostic, Label as CsLabel, LabelStyle as CsLabelStyle, Severity as CsSeverity};
+use crate::{Diagnostic, Severity};
+use codespan_reporting::diagnostic::{
+    Diagnostic as CsDiagnostic, Label as CsLabel, LabelStyle as CsLabelStyle,
+    Severity as CsSeverity,
+};
 use codespan_reporting::files::SimpleFiles;
 use codespan_reporting::term::termcolor::{ColorChoice, StandardStream};
 use codespan_reporting::term::{self, Config};
-use veyl_syntax::span::{FileId};
-use crate::{Diagnostic, Severity};
+use veyl_syntax::span::FileId;
 
 /// Convert veyl diagnostics to codespan diagnostics and render.
 pub fn render_with_codespan(
@@ -22,7 +25,11 @@ pub fn render_with_codespan(
         file_ids.insert(*fid, id);
     }
 
-    let mut stdout = StandardStream::stdout(if color { ColorChoice::Always } else { ColorChoice::Never });
+    let mut stdout = StandardStream::stdout(if color {
+        ColorChoice::Always
+    } else {
+        ColorChoice::Never
+    });
     let config = Config::default();
 
     for diag in diagnostics {
@@ -34,7 +41,10 @@ pub fn render_with_codespan(
     Ok(())
 }
 
-fn convert_diagnostic(diag: &Diagnostic, file_ids: &std::collections::BTreeMap<FileId, usize>) -> CsDiagnostic<usize> {
+fn convert_diagnostic(
+    diag: &Diagnostic,
+    file_ids: &std::collections::BTreeMap<FileId, usize>,
+) -> CsDiagnostic<usize> {
     let severity = match diag.severity {
         Severity::Error => CsSeverity::Error,
         Severity::Warning => CsSeverity::Warning,
@@ -42,16 +52,18 @@ fn convert_diagnostic(diag: &Diagnostic, file_ids: &std::collections::BTreeMap<F
         Severity::Help => CsSeverity::Help,
     };
 
-    let file_id = file_ids.get(&diag.file_id).copied().unwrap_or_else(|| {
-        *file_ids.values().next().unwrap()
-    });
+    let file_id = file_ids
+        .get(&diag.file_id)
+        .copied()
+        .unwrap_or_else(|| *file_ids.values().next().unwrap());
 
     let mut cs_diag = CsDiagnostic::new(severity)
         .with_message(diag.message.clone())
-        .with_labels(vec![
-            CsLabel::primary(file_id, diag.span.start.0..diag.span.end.0)
-                .with_message("here"),
-        ]);
+        .with_labels(vec![CsLabel::primary(
+            file_id,
+            diag.span.start.0..diag.span.end.0,
+        )
+        .with_message("here")]);
 
     if let Some(code) = &diag.code {
         cs_diag = cs_diag.with_code(code.clone());
@@ -66,10 +78,12 @@ fn convert_diagnostic(diag: &Diagnostic, file_ids: &std::collections::BTreeMap<F
             crate::LabelStyle::Primary => CsLabelStyle::Primary,
             crate::LabelStyle::Secondary => CsLabelStyle::Secondary,
         };
-        cs_diag = cs_diag.with_labels(vec![
-            CsLabel::new(label_style, file_id, label.span.start.0..label.span.end.0)
-                .with_message(label.message.clone()),
-        ]);
+        cs_diag = cs_diag.with_labels(vec![CsLabel::new(
+            label_style,
+            file_id,
+            label.span.start.0..label.span.end.0,
+        )
+        .with_message(label.message.clone())]);
     }
 
     cs_diag

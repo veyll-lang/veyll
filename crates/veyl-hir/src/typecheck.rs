@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use veyl_diag::Diagnostic;
 use veyl_syntax::span::{ByteIndex, Location, Span};
 
+type FnSig = (Vec<HirTypeParam>, Vec<HirType>, Option<HirType>);
+
 /// Type checker for Veyll HIR.
 pub struct TypeChecker {
     state_types: BTreeMap<String, HirType>,
@@ -19,11 +21,17 @@ pub struct TypeChecker {
     impl_methods: BTreeMap<(String, String), (Vec<HirType>, Option<HirType>)>,
     constraint_names: BTreeMap<String, ()>,
     branch_signatures: BTreeMap<String, Vec<HirType>>,
-    function_signatures: BTreeMap<String, (Vec<HirTypeParam>, Vec<HirType>, Option<HirType>)>,
+    function_signatures: BTreeMap<String, FnSig>,
     active_type_params: BTreeSet<String>,
     local_vars: BTreeMap<String, HirType>,
     temporal_param: Option<String>,
     errors: Vec<Diagnostic>,
+}
+
+impl Default for TypeChecker {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl TypeChecker {
@@ -81,7 +89,8 @@ impl TypeChecker {
             self.enum_variants.insert(e.name.clone(), variants);
         }
         for state in &hir.states {
-            self.state_types.insert(state.name.clone(), state.ty.clone());
+            self.state_types
+                .insert(state.name.clone(), state.ty.clone());
         }
         for c in &hir.consts {
             self.const_types.insert(c.name.clone(), c.ty.clone());
@@ -91,13 +100,18 @@ impl TypeChecker {
         }
         for branch in &hir.branches {
             let param_types = branch.params.iter().map(|p| p.ty.clone()).collect();
-            self.branch_signatures.insert(branch.name.clone(), param_types);
+            self.branch_signatures
+                .insert(branch.name.clone(), param_types);
         }
         for func in &hir.functions {
             let param_types = func.params.iter().map(|p| p.ty.clone()).collect();
             self.function_signatures.insert(
                 func.name.clone(),
-                (func.type_params.clone(), param_types, func.return_type.clone()),
+                (
+                    func.type_params.clone(),
+                    param_types,
+                    func.return_type.clone(),
+                ),
             );
         }
         for im in &hir.impls {
@@ -176,7 +190,12 @@ impl TypeChecker {
         if let Some((start, end)) = &constraint.range {
             let s_ty = self.infer_expr(start)?;
             let e_ty = self.infer_expr(end)?;
-            self.unify(&HirType::Int, &s_ty, constraint.span, "temporal range start")?;
+            self.unify(
+                &HirType::Int,
+                &s_ty,
+                constraint.span,
+                "temporal range start",
+            )?;
             self.unify(&HirType::Int, &e_ty, constraint.span, "temporal range end")?;
         }
         let body_ty = self.infer_expr(&constraint.body)?;
@@ -366,7 +385,10 @@ impl TypeChecker {
                     );
                     Ok(ty)
                 } else if self.function_signatures.contains_key(name) {
-                    self.add_error(format!("Function '{}' used as value", name), Span::default());
+                    self.add_error(
+                        format!("Function '{}' used as value", name),
+                        Span::default(),
+                    );
                     Ok(HirType::Int)
                 } else {
                     self.add_error(format!("Unknown variable '{}'", name), Span::default());
@@ -420,7 +442,10 @@ impl TypeChecker {
                 }
                 if name == "abs" {
                     if args.len() != 1 {
-                        self.add_error("Built-in 'abs' expects 1 argument".to_string(), expr.span());
+                        self.add_error(
+                            "Built-in 'abs' expects 1 argument".to_string(),
+                            expr.span(),
+                        );
                         return Ok(HirType::Float);
                     }
                     let arg_ty = self.infer_expr(&args[0])?;
@@ -434,7 +459,10 @@ impl TypeChecker {
                 }
                 if matches!(name.as_str(), "min" | "max") {
                     if args.len() != 2 {
-                        self.add_error(format!("Built-in '{}' expects 2 arguments", name), expr.span());
+                        self.add_error(
+                            format!("Built-in '{}' expects 2 arguments", name),
+                            expr.span(),
+                        );
                         return Ok(HirType::Int);
                     }
                     let a_ty = self.infer_expr(&args[0])?;
@@ -444,7 +472,10 @@ impl TypeChecker {
                 }
                 if name == "len" {
                     if args.len() != 1 {
-                        self.add_error("Built-in 'len' expects 1 argument".to_string(), expr.span());
+                        self.add_error(
+                            "Built-in 'len' expects 1 argument".to_string(),
+                            expr.span(),
+                        );
                     } else {
                         let _ = self.infer_expr(&args[0])?;
                     }
@@ -452,7 +483,10 @@ impl TypeChecker {
                 }
                 if name == "push" {
                     if args.len() != 2 {
-                        self.add_error("Built-in 'push' expects 2 arguments".to_string(), expr.span());
+                        self.add_error(
+                            "Built-in 'push' expects 2 arguments".to_string(),
+                            expr.span(),
+                        );
                         return Ok(HirType::Any);
                     }
                     let list_ty = self.infer_expr(&args[0])?;
@@ -460,7 +494,10 @@ impl TypeChecker {
                     return Ok(list_ty);
                 }
                 if name == "map_new" {
-                    return Ok(HirType::Generic("Map".to_string(), vec![HirType::String, HirType::Any]));
+                    return Ok(HirType::Generic(
+                        "Map".to_string(),
+                        vec![HirType::String, HirType::Any],
+                    ));
                 }
                 if name == "map_get" {
                     for a in args {
@@ -472,7 +509,10 @@ impl TypeChecker {
                     for a in args {
                         let _ = self.infer_expr(a)?;
                     }
-                    return Ok(HirType::Generic("Map".to_string(), vec![HirType::String, HirType::Any]));
+                    return Ok(HirType::Generic(
+                        "Map".to_string(),
+                        vec![HirType::String, HirType::Any],
+                    ));
                 }
 
                 let func_sig = self.function_signatures.get(name).cloned();
@@ -574,7 +614,12 @@ impl TypeChecker {
                 self.local_vars.insert(var.clone(), HirType::Int);
                 let body_ty = self.infer_expr(body)?;
                 self.local_vars.remove(var);
-                self.unify(&HirType::Bool, &body_ty, body.span(), "quantified expression")?;
+                self.unify(
+                    &HirType::Bool,
+                    &body_ty,
+                    body.span(),
+                    "quantified expression",
+                )?;
                 Ok(HirType::Bool)
             }
             HirExpr::Closure { params, body, .. } => {
@@ -628,7 +673,10 @@ impl TypeChecker {
                         if let Some(fty) = fields.get(field) {
                             return Ok(fty.clone());
                         }
-                        self.add_error(format!("Struct '{}' has no field '{}'", sname, field), *span);
+                        self.add_error(
+                            format!("Struct '{}' has no field '{}'", sname, field),
+                            *span,
+                        );
                     }
                 }
                 Ok(HirType::Any)
@@ -647,8 +695,10 @@ impl TypeChecker {
                     _ => {}
                 }
                 let type_name = rec_ty.to_string();
-                if let Some((param_types, ret_ty)) =
-                    self.impl_methods.get(&(type_name.clone(), method.clone())).cloned()
+                if let Some((param_types, ret_ty)) = self
+                    .impl_methods
+                    .get(&(type_name.clone(), method.clone()))
+                    .cloned()
                 {
                     let non_self_params: Vec<_> = param_types.into_iter().skip(1).collect();
                     if args.len() != non_self_params.len() {
@@ -753,9 +803,7 @@ impl TypeChecker {
                 Ok(then_ty)
             }
             HirExpr::Match {
-                scrutinee,
-                arms,
-                ..
+                scrutinee, arms, ..
             } => {
                 let scrut_ty = self.infer_expr(scrutinee)?;
                 let mut result_ty = HirType::Any;
@@ -893,9 +941,9 @@ impl TypeChecker {
                     .map(|e| Self::substitute_type_params(e, tp_names, subst))
                     .collect(),
             ),
-            HirType::Temporal(inner) => HirType::Temporal(Box::new(
-                Self::substitute_type_params(inner, tp_names, subst),
-            )),
+            HirType::Temporal(inner) => HirType::Temporal(Box::new(Self::substitute_type_params(
+                inner, tp_names, subst,
+            ))),
             other => other.clone(),
         }
     }
@@ -998,11 +1046,17 @@ impl TypeChecker {
             (HirType::Generic(na, aa), HirType::Generic(nb, ab)) => {
                 na == nb
                     && aa.len() == ab.len()
-                    && aa.iter().zip(ab.iter()).all(|(x, y)| self.types_equal(x, y))
+                    && aa
+                        .iter()
+                        .zip(ab.iter())
+                        .all(|(x, y)| self.types_equal(x, y))
             }
             (HirType::Tuple(ta), HirType::Tuple(tb)) => {
                 ta.len() == tb.len()
-                    && ta.iter().zip(tb.iter()).all(|(x, y)| self.types_equal(x, y))
+                    && ta
+                        .iter()
+                        .zip(tb.iter())
+                        .all(|(x, y)| self.types_equal(x, y))
             }
             (HirType::Custom(a), HirType::Custom(b)) => {
                 a == b || self.active_type_params.contains(a) || self.active_type_params.contains(b)
@@ -1029,12 +1083,21 @@ impl ExprSpan for HirExpr {
             | HirExpr::Closure { span, .. } => *span,
             HirExpr::Binary(_, l, r) => l.span().merge(r.span()),
             HirExpr::Unary(_, e) => e.span(),
-            HirExpr::Call(_, args) => args
-                .first()
-                .map(|a| a.span())
-                .unwrap_or_else(|| Span::new(ByteIndex(0), ByteIndex(0), Location::new(1, 1), Location::new(1, 1))),
+            HirExpr::Call(_, args) => args.first().map(|a| a.span()).unwrap_or_else(|| {
+                Span::new(
+                    ByteIndex(0),
+                    ByteIndex(0),
+                    Location::new(1, 1),
+                    Location::new(1, 1),
+                )
+            }),
             HirExpr::Quantified(_, _, body) => body.span(),
-            _ => Span::new(ByteIndex(0), ByteIndex(0), Location::new(1, 1), Location::new(1, 1)),
+            _ => Span::new(
+                ByteIndex(0),
+                ByteIndex(0),
+                Location::new(1, 1),
+                Location::new(1, 1),
+            ),
         }
     }
 }
@@ -1046,13 +1109,14 @@ where
     let mut best: Option<(&'a str, usize)> = None;
     for cand in candidates {
         let d = levenshtein(target, cand);
-        if d <= 2 && best.map_or(true, |(_, bd)| d < bd) {
+        if d <= 2 && best.is_none_or(|(_, bd)| d < bd) {
             best = Some((cand.as_str(), d));
         }
     }
     best.map(|(s, _)| s)
 }
 
+#[allow(clippy::needless_range_loop)]
 fn levenshtein(a: &str, b: &str) -> usize {
     let ac: Vec<char> = a.chars().collect();
     let bc: Vec<char> = b.chars().collect();

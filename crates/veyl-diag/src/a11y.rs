@@ -1,7 +1,7 @@
 //! WCAG 2.1 AA contrast & non-color marker accessibility verifier for Veyll diagnostics.
 
-use serde::{Deserialize, Serialize};
 use crate::{explain_code, StatusMarker};
+use serde::{Deserialize, Serialize};
 
 /// Result of a single foreground/background contrast ratio check.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,19 +66,39 @@ pub fn run_wcag_audit() -> WcagAuditReport {
         ("Primary Text / Deep Slate", "#E6EAF2", "#0F1219", 4.5),
         ("Primary Text / Mineral Surface", "#E6EAF2", "#151923", 4.5),
         ("Temporal Indigo / Obsidian", "#5B6BF8", "#0A0C10", 4.5),
-        ("Temporal Indigo / Mineral Surface (UI)", "#5B6BF8", "#151923", 3.0),
+        (
+            "Temporal Indigo / Mineral Surface (UI)",
+            "#5B6BF8",
+            "#151923",
+            3.0,
+        ),
         ("Phase Cyan / Obsidian", "#2CC7D0", "#0A0C10", 4.5),
         ("Phase Cyan / Mineral Surface", "#2CC7D0", "#151923", 4.5),
         ("Constraint Amber / Obsidian", "#E5A93C", "#0A0C10", 4.5),
-        ("Constraint Amber / Mineral Surface", "#E5A93C", "#151923", 4.5),
+        (
+            "Constraint Amber / Mineral Surface",
+            "#E5A93C",
+            "#151923",
+            4.5,
+        ),
         ("Verified Mint / Obsidian", "#34D399", "#0A0C10", 4.5),
         ("Verified Mint / Mineral Surface", "#34D399", "#151923", 4.5),
         ("Violation Coral / Obsidian", "#F45B69", "#0A0C10", 4.5),
-        ("Violation Coral / Mineral Surface", "#F45B69", "#151923", 4.5),
+        (
+            "Violation Coral / Mineral Surface",
+            "#F45B69",
+            "#151923",
+            4.5,
+        ),
         ("Light Primary Text / White", "#0A0C10", "#FFFFFF", 4.5),
         ("Light Temporal Indigo / White", "#3E4CE0", "#FFFFFF", 4.5),
         ("Light Phase Cyan / White (UI)", "#0D8A94", "#FFFFFF", 3.0),
-        ("Light Constraint Amber / White (UI)", "#B57812", "#FFFFFF", 3.0),
+        (
+            "Light Constraint Amber / White (UI)",
+            "#B57812",
+            "#FFFFFF",
+            3.0,
+        ),
     ];
 
     let mut contrast_checks = Vec::with_capacity(pairs.len());
@@ -111,7 +131,9 @@ pub fn run_wcag_audit() -> WcagAuditReport {
 
     let explain_codes_complete = (1..=12).all(|n| {
         let code = format!("E{:03}", n);
-        explain_code(&code).map(|s| !s.trim().is_empty()).unwrap_or(false)
+        explain_code(&code)
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false)
     });
 
     let passed = all_contrast_ok && markers_distinct && explain_codes_complete;

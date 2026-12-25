@@ -241,7 +241,8 @@ impl X86_64Emitter {
         let disp = (target_iat_rva as i64 - next_rip as i64) as i32;
         self.code.extend_from_slice(&[0xFF, 0x15]);
         self.code.extend_from_slice(&disp.to_le_bytes());
-        self.disasm.push(format!("call qword ptr [rip + {:#x}]", disp));
+        self.disasm
+            .push(format!("call qword ptr [rip + {:#x}]", disp));
     }
 
     /// `ret` (`C3`)
@@ -365,10 +366,10 @@ pub fn emit_elf64_executable(arch: AotArch, code: &[u8]) -> Vec<u8> {
     // Elf64_Ehdr (64 bytes)
     buf.extend_from_slice(&[
         0x7F, b'E', b'L', b'F', // e_ident[EI_MAG0..3]
-        2,                      // EI_CLASS = ELFCLASS64
-        1,                      // EI_DATA = ELFDATA2LSB
-        1,                      // EI_VERSION = EV_CURRENT
-        0,                      // EI_OSABI = System V
+        2,    // EI_CLASS = ELFCLASS64
+        1,    // EI_DATA = ELFDATA2LSB
+        1,    // EI_VERSION = EV_CURRENT
+        0,    // EI_OSABI = System V
         0, 0, 0, 0, 0, 0, 0, 0, // padding
     ]);
     buf.extend_from_slice(&2u16.to_le_bytes()); // e_type = ET_EXEC
@@ -480,7 +481,7 @@ pub fn emit_pe64_executable(text_code: &[u8]) -> Vec<u8> {
     buf[idata..idata + 4].copy_from_slice(&0x2038u32.to_le_bytes()); // OriginalFirstThunk (ILT)
     buf[idata + 12..idata + 16].copy_from_slice(&0x2048u32.to_le_bytes()); // Name
     buf[idata + 16..idata + 20].copy_from_slice(&0x2028u32.to_le_bytes()); // FirstThunk (IAT)
-    // IAT at idata + 0x28 (RVA 0x2028)
+                                                                           // IAT at idata + 0x28 (RVA 0x2028)
     buf[idata + 0x28..idata + 0x30].copy_from_slice(&0x2058u64.to_le_bytes());
     // ILT at idata + 0x38 (RVA 0x2038)
     buf[idata + 0x38..idata + 0x40].copy_from_slice(&0x2058u64.to_le_bytes());
@@ -527,9 +528,7 @@ pub fn emit_elf64_object(arch: AotArch, code: &[u8], symbols: &[&str]) -> Vec<u8
 
     let mut buf = Vec::with_capacity(shoff as usize + 5 * 64);
     // Elf64_Ehdr
-    buf.extend_from_slice(&[
-        0x7F, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    ]);
+    buf.extend_from_slice(&[0x7F, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     buf.extend_from_slice(&1u16.to_le_bytes()); // e_type = ET_REL
     buf.extend_from_slice(&e_machine.to_le_bytes());
     buf.extend_from_slice(&1u32.to_le_bytes()); // e_version
@@ -574,9 +573,42 @@ pub fn emit_elf64_object(arch: AotArch, code: &[u8], symbols: &[&str]) -> Vec<u8
 
     write_shdr(&mut buf, 0, 0, 0, 0, 0, 0, 0, 0, 0); // SHT_NULL
     write_shdr(&mut buf, 1, 1, 6, text_off, code.len() as u64, 0, 0, 16, 0); // .text
-    write_shdr(&mut buf, 7, 2, 0, symtab_off, symtab.len() as u64, 3, 1, 8, 24); // .symtab
-    write_shdr(&mut buf, 15, 3, 0, strtab_off, strtab.len() as u64, 0, 0, 1, 0); // .strtab
-    write_shdr(&mut buf, 23, 3, 0, shstrtab_off, shstrtab.len() as u64, 0, 0, 1, 0); // .shstrtab
+    write_shdr(
+        &mut buf,
+        7,
+        2,
+        0,
+        symtab_off,
+        symtab.len() as u64,
+        3,
+        1,
+        8,
+        24,
+    ); // .symtab
+    write_shdr(
+        &mut buf,
+        15,
+        3,
+        0,
+        strtab_off,
+        strtab.len() as u64,
+        0,
+        0,
+        1,
+        0,
+    ); // .strtab
+    write_shdr(
+        &mut buf,
+        23,
+        3,
+        0,
+        shstrtab_off,
+        shstrtab.len() as u64,
+        0,
+        0,
+        1,
+        0,
+    ); // .shstrtab
 
     buf
 }

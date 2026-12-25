@@ -32,7 +32,11 @@ where
     }
     let threads = worker_count.max(1).min(n);
     if threads == 1 {
-        return items.iter().enumerate().map(|(i, item)| f(i, item)).collect();
+        return items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| f(i, item))
+            .collect();
     }
 
     let cursor = AtomicUsize::new(0);

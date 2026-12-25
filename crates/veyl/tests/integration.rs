@@ -24,7 +24,11 @@ fn test_veyl_check_ledger_human_and_json() {
         .arg(&ledger)
         .output()
         .expect("run veyl check");
-    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains(&format!("VEYLL {}", env!("CARGO_PKG_VERSION"))));
     assert!(stdout.contains("● VERIFIED"));
@@ -59,7 +63,10 @@ fn test_veyl_run_deterministic_and_replay() {
         .output()
         .expect("run 2");
     assert!(run1.status.success());
-    assert_eq!(run1.stdout, run2.stdout, "runs must be strictly deterministic");
+    assert_eq!(
+        run1.stdout, run2.stdout,
+        "runs must be strictly deterministic"
+    );
 
     // Extract a short hash from JSON check and replay it
     let json_out = Command::new(veyl_bin())
@@ -76,7 +83,11 @@ fn test_veyl_run_deterministic_and_replay() {
         .arg(&ledger)
         .output()
         .unwrap();
-    assert!(replay_ok.status.success(), "replay should succeed for {}", short_hash);
+    assert!(
+        replay_ok.status.success(),
+        "replay should succeed for {}",
+        short_hash
+    );
 
     let replay_bad = Command::new(veyl_bin())
         .arg("run")
@@ -84,7 +95,10 @@ fn test_veyl_run_deterministic_and_replay() {
         .arg(&ledger)
         .output()
         .unwrap();
-    assert!(!replay_bad.status.success(), "replay should fail for invalid hash");
+    assert!(
+        !replay_bad.status.success(),
+        "replay should fail for invalid hash"
+    );
 }
 
 #[test]
@@ -110,7 +124,11 @@ fn test_veyl_trace_and_examples_and_std() {
         "std/fmt.vyl",
     ] {
         let p = root.join(rel);
-        let check = Command::new(veyl_bin()).arg("check").arg(&p).output().unwrap();
+        let check = Command::new(veyl_bin())
+            .arg("check")
+            .arg(&p)
+            .output()
+            .unwrap();
         assert!(
             check.status.success(),
             "{} failed check: {}",
@@ -215,7 +233,8 @@ fn test_veyl_v03_smt_verify_and_vyltrace_tamper() {
     assert!(String::from_utf8_lossy(&smt2_out.stdout).contains("(check-sat)"));
 
     // 2. Portable .vyltrace export, replay, and tamper detection
-    let trace_path = std::env::temp_dir().join(format!("veyll_v03_test_{}.vyltrace", std::process::id()));
+    let trace_path =
+        std::env::temp_dir().join(format!("veyll_v03_test_{}.vyltrace", std::process::id()));
     let _ = std::fs::remove_file(&trace_path);
 
     let save_out = Command::new(veyl_bin())
@@ -245,7 +264,10 @@ fn test_veyl_v03_smt_verify_and_vyltrace_tamper() {
         .arg(&trace_path)
         .output()
         .unwrap();
-    assert!(!replay_bad.status.success(), "tampered .vyltrace must fail verification");
+    assert!(
+        !replay_bad.status.success(),
+        "tampered .vyltrace must fail verification"
+    );
 
     let _ = std::fs::remove_file(&trace_path);
 }
@@ -267,7 +289,11 @@ fn test_veyl_v04_build_bytecode_wasm_native_and_bench() {
         .arg(&vault)
         .output()
         .unwrap();
-    assert!(bc_out.status.success(), "{}", String::from_utf8_lossy(&bc_out.stderr));
+    assert!(
+        bc_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&bc_out.stderr)
+    );
     let bc_raw = std::fs::read_to_string(&bc_path).unwrap();
     assert!(bc_raw.contains("VYL0"));
 
@@ -315,11 +341,23 @@ fn test_veyl_v05_traits_doc_lossless_fmt_and_vyltest() {
     let vyltest = root.join("examples/ledger.vyltest");
     let pid = std::process::id();
 
-    let test_tg = Command::new(veyl_bin()).arg("test").arg(&tg).output().unwrap();
-    assert!(test_tg.status.success(), "{}", String::from_utf8_lossy(&test_tg.stderr));
+    let test_tg = Command::new(veyl_bin())
+        .arg("test")
+        .arg(&tg)
+        .output()
+        .unwrap();
+    assert!(
+        test_tg.status.success(),
+        "{}",
+        String::from_utf8_lossy(&test_tg.stderr)
+    );
     assert!(String::from_utf8_lossy(&test_tg.stdout).contains("1 passed · 0 failed"));
 
-    let test_vt = Command::new(veyl_bin()).arg("test").arg(&vyltest).output().unwrap();
+    let test_vt = Command::new(veyl_bin())
+        .arg("test")
+        .arg(&vyltest)
+        .output()
+        .unwrap();
     assert!(test_vt.status.success());
     assert!(String::from_utf8_lossy(&test_vt.stdout).contains("1 passed · 0 failed"));
 
@@ -371,7 +409,11 @@ fn test_std_phase_s1_quality_gates() {
     ];
     for rel in s1_modules {
         let p = root.join(rel);
-        let check = Command::new(veyl_bin()).arg("check").arg(&p).output().unwrap();
+        let check = Command::new(veyl_bin())
+            .arg("check")
+            .arg(&p)
+            .output()
+            .unwrap();
         assert!(
             check.status.success(),
             "veyl check {} failed: {}",
@@ -379,11 +421,8 @@ fn test_std_phase_s1_quality_gates() {
             String::from_utf8_lossy(&check.stderr)
         );
 
-        let doc_out_path = std::env::temp_dir().join(format!(
-            "veyll_s1_doc_{}_{}.md",
-            pid,
-            rel.replace('/', "_")
-        ));
+        let doc_out_path =
+            std::env::temp_dir().join(format!("veyll_s1_doc_{}_{}.md", pid, rel.replace('/', "_")));
         let doc = Command::new(veyl_bin())
             .args(["doc", "--format", "md", "-o"])
             .arg(&doc_out_path)
@@ -407,7 +446,11 @@ fn test_std_phase_s1_quality_gates() {
     ];
     for rel in s1_tests {
         let p = root.join(rel);
-        let t = Command::new(veyl_bin()).arg("test").arg(&p).output().unwrap();
+        let t = Command::new(veyl_bin())
+            .arg("test")
+            .arg(&p)
+            .output()
+            .unwrap();
         assert!(
             t.status.success(),
             "veyl test {} failed: {}\n{}",
@@ -418,13 +461,28 @@ fn test_std_phase_s1_quality_gates() {
     }
 
     let ledger = root.join("examples/decimal_ledger.vyl");
-    let check_ex = Command::new(veyl_bin()).arg("check").arg(&ledger).output().unwrap();
+    let check_ex = Command::new(veyl_bin())
+        .arg("check")
+        .arg(&ledger)
+        .output()
+        .unwrap();
     assert!(check_ex.status.success());
 
-    let run1 = Command::new(veyl_bin()).arg("run").arg(&ledger).output().unwrap();
-    let run2 = Command::new(veyl_bin()).arg("run").arg(&ledger).output().unwrap();
+    let run1 = Command::new(veyl_bin())
+        .arg("run")
+        .arg(&ledger)
+        .output()
+        .unwrap();
+    let run2 = Command::new(veyl_bin())
+        .arg("run")
+        .arg(&ledger)
+        .output()
+        .unwrap();
     assert!(run1.status.success());
-    assert_eq!(run1.stdout, run2.stdout, "decimal_ledger replay must be deterministic");
+    assert_eq!(
+        run1.stdout, run2.stdout,
+        "decimal_ledger replay must be deterministic"
+    );
 }
 
 #[test]
@@ -441,7 +499,11 @@ fn test_std_collections_string_iter_fmt_quality_gates() {
     ];
     for rel in modules {
         let p = root.join(rel);
-        let check = Command::new(veyl_bin()).arg("check").arg(&p).output().unwrap();
+        let check = Command::new(veyl_bin())
+            .arg("check")
+            .arg(&p)
+            .output()
+            .unwrap();
         assert!(
             check.status.success(),
             "veyl check {} failed: {}",
@@ -449,11 +511,8 @@ fn test_std_collections_string_iter_fmt_quality_gates() {
             String::from_utf8_lossy(&check.stderr)
         );
 
-        let doc_out_path = std::env::temp_dir().join(format!(
-            "veyll_s2_doc_{}_{}.md",
-            pid,
-            rel.replace('/', "_")
-        ));
+        let doc_out_path =
+            std::env::temp_dir().join(format!("veyll_s2_doc_{}_{}.md", pid, rel.replace('/', "_")));
         let doc = Command::new(veyl_bin())
             .args(["doc", "--format", "md", "-o"])
             .arg(&doc_out_path)
@@ -477,7 +536,11 @@ fn test_std_collections_string_iter_fmt_quality_gates() {
     ];
     for rel in tests {
         let p = root.join(rel);
-        let t = Command::new(veyl_bin()).arg("test").arg(&p).output().unwrap();
+        let t = Command::new(veyl_bin())
+            .arg("test")
+            .arg(&p)
+            .output()
+            .unwrap();
         assert!(
             t.status.success(),
             "veyl test {} failed: {}\n{}",
@@ -488,10 +551,21 @@ fn test_std_collections_string_iter_fmt_quality_gates() {
     }
 
     let orderbook = root.join("examples/orderbook.vyl");
-    let run1 = Command::new(veyl_bin()).arg("run").arg(&orderbook).output().unwrap();
-    let run2 = Command::new(veyl_bin()).arg("run").arg(&orderbook).output().unwrap();
+    let run1 = Command::new(veyl_bin())
+        .arg("run")
+        .arg(&orderbook)
+        .output()
+        .unwrap();
+    let run2 = Command::new(veyl_bin())
+        .arg("run")
+        .arg(&orderbook)
+        .output()
+        .unwrap();
     assert!(run1.status.success());
-    assert_eq!(run1.stdout, run2.stdout, "orderbook replay must be deterministic");
+    assert_eq!(
+        run1.stdout, run2.stdout,
+        "orderbook replay must be deterministic"
+    );
 }
 
 #[test]
@@ -508,7 +582,11 @@ fn test_std_time_temporal_hash_fsm_quality_gates() {
     ];
     for rel in modules {
         let p = root.join(rel);
-        let check = Command::new(veyl_bin()).arg("check").arg(&p).output().unwrap();
+        let check = Command::new(veyl_bin())
+            .arg("check")
+            .arg(&p)
+            .output()
+            .unwrap();
         assert!(
             check.status.success(),
             "veyl check {} failed: {}",
@@ -516,11 +594,8 @@ fn test_std_time_temporal_hash_fsm_quality_gates() {
             String::from_utf8_lossy(&check.stderr)
         );
 
-        let doc_out_path = std::env::temp_dir().join(format!(
-            "veyll_s3_doc_{}_{}.md",
-            pid,
-            rel.replace('/', "_")
-        ));
+        let doc_out_path =
+            std::env::temp_dir().join(format!("veyll_s3_doc_{}_{}.md", pid, rel.replace('/', "_")));
         let doc = Command::new(veyl_bin())
             .args(["doc", "--format", "md", "-o"])
             .arg(&doc_out_path)
@@ -542,7 +617,11 @@ fn test_std_time_temporal_hash_fsm_quality_gates() {
     ];
     for rel in tests {
         let p = root.join(rel);
-        let t = Command::new(veyl_bin()).arg("test").arg(&p).output().unwrap();
+        let t = Command::new(veyl_bin())
+            .arg("test")
+            .arg(&p)
+            .output()
+            .unwrap();
         assert!(
             t.status.success(),
             "veyl test {} failed: {}\n{}",
@@ -553,10 +632,21 @@ fn test_std_time_temporal_hash_fsm_quality_gates() {
     }
 
     let proto = root.join("examples/protocol_fsm.vyl");
-    let run1 = Command::new(veyl_bin()).arg("run").arg(&proto).output().unwrap();
-    let run2 = Command::new(veyl_bin()).arg("run").arg(&proto).output().unwrap();
+    let run1 = Command::new(veyl_bin())
+        .arg("run")
+        .arg(&proto)
+        .output()
+        .unwrap();
+    let run2 = Command::new(veyl_bin())
+        .arg("run")
+        .arg(&proto)
+        .output()
+        .unwrap();
     assert!(run1.status.success());
-    assert_eq!(run1.stdout, run2.stdout, "protocol_fsm replay must be deterministic");
+    assert_eq!(
+        run1.stdout, run2.stdout,
+        "protocol_fsm replay must be deterministic"
+    );
 }
 
 #[test]
@@ -572,7 +662,11 @@ fn test_v06_lsp_dap_lockfile_and_std_io_json_sync() {
         "examples/distributed_commit.vyl",
     ] {
         let p = root.join(rel);
-        let check = Command::new(veyl_bin()).arg("check").arg(&p).output().unwrap();
+        let check = Command::new(veyl_bin())
+            .arg("check")
+            .arg(&p)
+            .output()
+            .unwrap();
         assert!(
             check.status.success(),
             "veyl check {} failed: {}",
@@ -605,7 +699,11 @@ fn test_v06_lsp_dap_lockfile_and_std_io_json_sync() {
         "examples/distributed_commit.vyl",
     ] {
         let p = root.join(rel);
-        let t = Command::new(veyl_bin()).arg("test").arg(&p).output().unwrap();
+        let t = Command::new(veyl_bin())
+            .arg("test")
+            .arg(&p)
+            .output()
+            .unwrap();
         assert!(
             t.status.success(),
             "veyl test {} failed: {}\n{}",
@@ -617,8 +715,16 @@ fn test_v06_lsp_dap_lockfile_and_std_io_json_sync() {
 
     // 3. Deterministic double-run replay
     let ex = root.join("examples/distributed_commit.vyl");
-    let r1 = Command::new(veyl_bin()).arg("run").arg(&ex).output().unwrap();
-    let r2 = Command::new(veyl_bin()).arg("run").arg(&ex).output().unwrap();
+    let r1 = Command::new(veyl_bin())
+        .arg("run")
+        .arg(&ex)
+        .output()
+        .unwrap();
+    let r2 = Command::new(veyl_bin())
+        .arg("run")
+        .arg(&ex)
+        .output()
+        .unwrap();
     assert!(r1.status.success());
     assert_eq!(r1.stdout, r2.stdout);
 
@@ -670,7 +776,10 @@ fn test_v06_lsp_dap_lockfile_and_std_io_json_sync() {
         .arg(&proj)
         .output()
         .unwrap();
-    assert!(!lock_bad.status.success(), "lockfile drift must fail --check");
+    assert!(
+        !lock_bad.status.success(),
+        "lockfile drift must fail --check"
+    );
 
     let _ = std::fs::remove_dir_all(&proj);
 }
@@ -748,7 +857,10 @@ fn test_v07_parallel_solver_aot_query_engine_and_std() {
         "veyl check -j 4 failed: {}",
         String::from_utf8_lossy(&c4.stderr)
     );
-    assert_eq!(c1.stdout, c4.stdout, "parallel check JSON must be deterministic across thread counts");
+    assert_eq!(
+        c1.stdout, c4.stdout,
+        "parallel check JSON must be deterministic across thread counts"
+    );
 
     // 2. Parallel run (`-j 4`)
     let r4 = Command::new(veyl_bin())
@@ -764,7 +876,17 @@ fn test_v07_parallel_solver_aot_query_engine_and_std() {
     std::fs::create_dir_all(&tmp_dir).unwrap();
     let aot_out = tmp_dir.join("consensus_aot.exe");
     let b_aot = Command::new(veyl_bin())
-        .args(["build", "--target", "aot", "--arch", "x86_64", "--format", "pe", "--release", "-o"])
+        .args([
+            "build",
+            "--target",
+            "aot",
+            "--arch",
+            "x86_64",
+            "--format",
+            "pe",
+            "--release",
+            "-o",
+        ])
         .arg(&aot_out)
         .arg(&example)
         .output()
@@ -779,7 +901,11 @@ fn test_v07_parallel_solver_aot_query_engine_and_std() {
     #[cfg(target_os = "windows")]
     {
         let exec_status = Command::new(&aot_out).status().unwrap();
-        assert!(exec_status.success(), "AOT binary exited with {:?}", exec_status.code());
+        assert!(
+            exec_status.success(),
+            "AOT binary exited with {:?}",
+            exec_status.code()
+        );
     }
 
     // 4. Incremental query cache CLI (`veyl cache stats` / `clean`) in isolated temp dir

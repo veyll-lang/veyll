@@ -48,8 +48,14 @@ fn is_builtin_fn(name: &str) -> bool {
 impl Resolver {
     pub fn new(file_id: FileId) -> Self {
         let mut enum_names = BTreeMap::new();
-        enum_names.insert("Option".to_string(), vec!["Some".to_string(), "None".to_string()]);
-        enum_names.insert("Result".to_string(), vec!["Ok".to_string(), "Err".to_string()]);
+        enum_names.insert(
+            "Option".to_string(),
+            vec!["Some".to_string(), "None".to_string()],
+        );
+        enum_names.insert(
+            "Result".to_string(),
+            vec!["Ok".to_string(), "Err".to_string()],
+        );
 
         let mut trait_names = BTreeMap::new();
         for builtin_trait in ["Reversible", "Hashable", "Eq", "Ord", "Display"] {
@@ -160,7 +166,10 @@ impl Resolver {
                 Item::Function(f) => functions.push(self.resolve_function(f)?),
                 Item::Test(t) => tests.push(self.resolve_test(t)?),
                 Item::Let(l) => {
-                    self.error("Top-level let statements are not supported".to_string(), l.span);
+                    self.error(
+                        "Top-level let statements are not supported".to_string(),
+                        l.span,
+                    );
                 }
             }
         }
@@ -315,7 +324,10 @@ impl Resolver {
         })
     }
 
-    fn resolve_constraint(&mut self, ast: ConstraintDecl) -> Result<HirConstraint, Vec<Diagnostic>> {
+    fn resolve_constraint(
+        &mut self,
+        ast: ConstraintDecl,
+    ) -> Result<HirConstraint, Vec<Diagnostic>> {
         let temporal_param = ast.temporal_param.0.clone();
         self.temporal_param = Some(temporal_param.clone());
 
@@ -479,9 +491,10 @@ impl Resolver {
             Stmt::Let(l) => Ok(HirStmt::Let(self.resolve_let(l)?)),
             Stmt::Assert(e, span) => Ok(HirStmt::Assert(self.resolve_expr(e)?, span)),
             Stmt::Assume(e, span) => Ok(HirStmt::Assume(self.resolve_expr(e)?, span)),
-            Stmt::Return(e, span) => {
-                Ok(HirStmt::Return(e.map(|e| self.resolve_expr(e)).transpose()?, span))
-            }
+            Stmt::Return(e, span) => Ok(HirStmt::Return(
+                e.map(|e| self.resolve_expr(e)).transpose()?,
+                span,
+            )),
             Stmt::If {
                 cond,
                 then_block,
@@ -612,7 +625,11 @@ impl Resolver {
                         span: Span::default(),
                     })
                 } else if path.len() == 2
-                    && path[0].0.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                    && path[0]
+                        .0
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_uppercase())
                 {
                     let fn_name = format!("{}::{}", path[0].0, path[1].0);
                     Ok(HirExpr::Call(fn_name, hir_args))
@@ -904,11 +921,10 @@ fn classify_invertibility(lhs: &HirExpr, rhs: &HirExpr) -> Invertibility {
 
     match rhs {
         HirExpr::Binary(HirBinaryOp::Add | HirBinaryOp::Sub, l, r) => {
-            if is_state_at_t(l, state_name) && !mentions_state(r, state_name) {
-                Invertibility::Exact
-            } else if is_state_at_t(r, state_name)
-                && !mentions_state(l, state_name)
-                && matches!(rhs, HirExpr::Binary(HirBinaryOp::Add, _, _))
+            if (is_state_at_t(l, state_name) && !mentions_state(r, state_name))
+                || (is_state_at_t(r, state_name)
+                    && !mentions_state(l, state_name)
+                    && matches!(rhs, HirExpr::Binary(HirBinaryOp::Add, _, _)))
             {
                 Invertibility::Exact
             } else {

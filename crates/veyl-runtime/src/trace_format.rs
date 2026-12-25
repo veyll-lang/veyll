@@ -56,7 +56,8 @@ pub struct TraceConverged {
 
 impl VylTrace {
     pub fn to_json(&self) -> Result<String, String> {
-        serde_json::to_string_pretty(self).map_err(|e| format!("Failed to serialize .vyltrace: {}", e))
+        serde_json::to_string_pretty(self)
+            .map_err(|e| format!("Failed to serialize .vyltrace: {}", e))
     }
 
     pub fn from_json(s: &str) -> Result<Self, String> {

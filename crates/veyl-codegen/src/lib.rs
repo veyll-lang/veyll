@@ -44,7 +44,12 @@ branch settle(amount: Int) {
         let mut store = StateStore::new();
         store.set_state("Balance", 0, StateValue::Int(1000));
         let val = BytecodeVM::eval_chunk(
-            &[Opcode::LoadState("Balance".to_string()), Opcode::PushInt(250), Opcode::Sub, Opcode::Halt],
+            &[
+                Opcode::LoadState("Balance".to_string()),
+                Opcode::PushInt(250),
+                Opcode::Sub,
+                Opcode::Halt,
+            ],
             &store,
             0,
         )
@@ -103,7 +108,11 @@ branch settle(amount: Int) {
             std::fs::write(&tmp_exe, &pe_x64.bytes).unwrap();
             let status = std::process::Command::new(&tmp_exe).status().unwrap();
             let _ = std::fs::remove_file(&tmp_exe);
-            assert!(status.success(), "PE32+ AOT binary exited with {:?}", status.code());
+            assert!(
+                status.success(),
+                "PE32+ AOT binary exited with {:?}",
+                status.code()
+            );
         }
     }
 
@@ -112,7 +121,13 @@ branch settle(amount: Int) {
         let store = StateStore::new();
         assert_eq!(
             BytecodeVM::eval_chunk(
-                &[Opcode::PushInt(17), Opcode::PushInt(5), Opcode::Mod, Opcode::Neg, Opcode::Halt],
+                &[
+                    Opcode::PushInt(17),
+                    Opcode::PushInt(5),
+                    Opcode::Mod,
+                    Opcode::Neg,
+                    Opcode::Halt
+                ],
                 &store,
                 0,
             )
@@ -152,7 +167,12 @@ branch settle(amount: Int) {
         );
         assert_eq!(
             BytecodeVM::eval_chunk(
-                &[Opcode::PushInt(10), Opcode::PushInt(10), Opcode::Ge, Opcode::Halt],
+                &[
+                    Opcode::PushInt(10),
+                    Opcode::PushInt(10),
+                    Opcode::Ge,
+                    Opcode::Halt
+                ],
                 &store,
                 0,
             )

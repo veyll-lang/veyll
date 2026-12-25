@@ -1,9 +1,9 @@
 //! Diagnostic rendering with ANSI colors and geometric markers.
 
+use crate::{Diagnostic, StatusMarker};
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use termcolor::{Color, ColorSpec, StandardStream, WriteColor};
-use crate::{Diagnostic, StatusMarker};
 use veyl_syntax::span::FileId;
 
 /// Render diagnostics to a writer.
@@ -84,24 +84,22 @@ fn render_source_context_to_writer(
     let start_line = diag.span.start_loc.line.saturating_sub(1);
     let end_line = diag.span.end_loc.line.min(lines.len());
 
-    for line_idx in start_line..end_line {
+    for (line_idx, line_str) in lines.iter().enumerate().take(end_line).skip(start_line) {
         let line_num = line_idx + 1;
-        let line_str = lines[line_idx];
         writeln!(writer, " {:4} | {}", line_num, line_str)?;
 
         if line_num == diag.span.start_loc.line {
             let col = diag.span.start_loc.column.saturating_sub(1);
             let width = if diag.span.end_loc.line == diag.span.start_loc.line {
-                diag.span.end_loc.column.saturating_sub(diag.span.start_loc.column).max(1)
+                diag.span
+                    .end_loc
+                    .column
+                    .saturating_sub(diag.span.start_loc.column)
+                    .max(1)
             } else {
                 line_str.len().saturating_sub(col).max(1)
             };
-            writeln!(
-                writer,
-                "      | {}{}",
-                " ".repeat(col),
-                "^".repeat(width)
-            )?;
+            writeln!(writer, "      | {}{}", " ".repeat(col), "^".repeat(width))?;
         }
     }
     Ok(())
@@ -128,6 +126,7 @@ fn reset_color(stdout: &mut StandardStream) -> io::Result<()> {
 }
 
 /// Render a timeline status line (for veyl check output).
+#[allow(clippy::too_many_arguments)]
 pub fn render_timeline_status(
     stdout: &mut StandardStream,
     timeline_id: u64,

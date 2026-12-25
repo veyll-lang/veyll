@@ -48,9 +48,7 @@ enum Commands {
         out: Option<PathBuf>,
     },
     /// Emit lowered HIR as JSON
-    EmitIr {
-        file: PathBuf,
-    },
+    EmitIr { file: PathBuf },
     /// Emit MIR as JSON (with optional release optimizations)
     EmitMir {
         file: PathBuf,
@@ -68,9 +66,7 @@ enum Commands {
         out: Option<PathBuf>,
     },
     /// Run `test` blocks inside a .vyl file
-    Test {
-        file: PathBuf,
-    },
+    Test { file: PathBuf },
     /// Symbolically verify temporal invariants via SMT backend
     Verify {
         file: PathBuf,
@@ -82,9 +78,7 @@ enum Commands {
         json: bool,
     },
     /// Emit SMT-LIB2 verification script
-    EmitSmt2 {
-        file: PathBuf,
-    },
+    EmitSmt2 { file: PathBuf },
 }
 
 fn main() -> Result<()> {
@@ -169,7 +163,11 @@ fn main() -> Result<()> {
                         println!("  ● PASS  {} ({} valid)", o.name, o.valid_timelines);
                     } else {
                         failed += 1;
-                        println!("  ✕ FAIL  {} ({})", o.name, o.error.as_deref().unwrap_or("failed"));
+                        println!(
+                            "  ✕ FAIL  {} ({})",
+                            o.name,
+                            o.error.as_deref().unwrap_or("failed")
+                        );
                     }
                 }
                 if failed > 0 {
@@ -201,7 +199,11 @@ fn main() -> Result<()> {
 fn print_errors_and_exit(file: &PathBuf, errors: Vec<veyl_diag::Diagnostic>) -> ! {
     let mut emitter = DiagnosticEmitter::new();
     if let Ok(src) = std::fs::read_to_string(file) {
-        emitter.add_named_file(veyl_syntax::span::FileId::new(0), file.display().to_string(), src);
+        emitter.add_named_file(
+            veyl_syntax::span::FileId::new(0),
+            file.display().to_string(),
+            src,
+        );
     }
     for err in errors {
         emitter.emit(err);

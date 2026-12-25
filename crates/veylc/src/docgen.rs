@@ -28,12 +28,18 @@ pub fn generate_docs(hir: &HirModule, source_name: &str, format: DocFormat) -> S
 
 fn generate_markdown(hir: &HirModule, source_name: &str) -> String {
     let mut out = String::new();
-    out.push_str(&format!("# Veyll Module Documentation — `{}`\n\n", source_name));
+    out.push_str(&format!(
+        "# Veyll Module Documentation — `{}`\n\n",
+        source_name
+    ));
 
     if !hir.states.is_empty() {
         out.push_str("## Temporal States\n\n");
         for s in &hir.states {
-            out.push_str(&format!("### `state {}({}) : {}`\n\n", s.name, s.temporal_param, s.ty));
+            out.push_str(&format!(
+                "### `state {}({}) : {}`\n\n",
+                s.name, s.temporal_param, s.ty
+            ));
             push_doc(&mut out, &s.doc);
         }
     }
@@ -49,8 +55,16 @@ fn generate_markdown(hir: &HirModule, source_name: &str) -> String {
     if !hir.structs.is_empty() {
         out.push_str("## Structs\n\n");
         for st in &hir.structs {
-            let fields: Vec<String> = st.fields.iter().map(|f| format!("{}: {}", f.name, f.ty)).collect();
-            out.push_str(&format!("### `struct {} {{ {} }}`\n\n", st.name, fields.join(", ")));
+            let fields: Vec<String> = st
+                .fields
+                .iter()
+                .map(|f| format!("{}: {}", f.name, f.ty))
+                .collect();
+            out.push_str(&format!(
+                "### `struct {} {{ {} }}`\n\n",
+                st.name,
+                fields.join(", ")
+            ));
             push_doc(&mut out, &st.doc);
         }
     }
@@ -59,7 +73,11 @@ fn generate_markdown(hir: &HirModule, source_name: &str) -> String {
         out.push_str("## Enums\n\n");
         for en in &hir.enums {
             let vars: Vec<String> = en.variants.iter().map(|v| v.name.clone()).collect();
-            out.push_str(&format!("### `enum {} {{ {} }}`\n\n", en.name, vars.join(", ")));
+            out.push_str(&format!(
+                "### `enum {} {{ {} }}`\n\n",
+                en.name,
+                vars.join(", ")
+            ));
             push_doc(&mut out, &en.doc);
         }
     }
@@ -70,8 +88,16 @@ fn generate_markdown(hir: &HirModule, source_name: &str) -> String {
             out.push_str(&format!("### `trait {}`\n\n", tr.name));
             push_doc(&mut out, &tr.doc);
             for m in &tr.methods {
-                let ps: Vec<String> = m.params.iter().map(|p| format!("{}: {}", p.name, p.ty)).collect();
-                let ret = m.return_type.as_ref().map(|t| format!(" : {}", t)).unwrap_or_default();
+                let ps: Vec<String> = m
+                    .params
+                    .iter()
+                    .map(|p| format!("{}: {}", p.name, p.ty))
+                    .collect();
+                let ret = m
+                    .return_type
+                    .as_ref()
+                    .map(|t| format!(" : {}", t))
+                    .unwrap_or_default();
                 out.push_str(&format!("- `fn {}({}){}`\n", m.name, ps.join(", "), ret));
             }
             out.push('\n');
@@ -81,12 +107,19 @@ fn generate_markdown(hir: &HirModule, source_name: &str) -> String {
     if !hir.constraints.is_empty() {
         out.push_str("## Constraints & Invariants\n\n");
         for c in &hir.constraints {
-            let kw = if c.is_invariant { "invariant" } else { "constraint" };
+            let kw = if c.is_invariant {
+                "invariant"
+            } else {
+                "constraint"
+            };
             let q = match c.quantifier {
                 Quantifier::Forall => "forall",
                 Quantifier::Exists => "exists",
             };
-            out.push_str(&format!("### `{} {}` (`{} {}`)\n\n", kw, c.name, q, c.temporal_param));
+            out.push_str(&format!(
+                "### `{} {}` (`{} {}`)\n\n",
+                kw, c.name, q, c.temporal_param
+            ));
             push_doc(&mut out, &c.doc);
         }
     }
@@ -94,7 +127,11 @@ fn generate_markdown(hir: &HirModule, source_name: &str) -> String {
     if !hir.branches.is_empty() {
         out.push_str("## Reversible Branches\n\n");
         for b in &hir.branches {
-            let ps: Vec<String> = b.params.iter().map(|p| format!("{}: {}", p.name, p.ty)).collect();
+            let ps: Vec<String> = b
+                .params
+                .iter()
+                .map(|p| format!("{}: {}", p.name, p.ty))
+                .collect();
             out.push_str(&format!("### `branch {}({})`\n\n", b.name, ps.join(", ")));
             push_doc(&mut out, &b.doc);
         }
@@ -103,9 +140,22 @@ fn generate_markdown(hir: &HirModule, source_name: &str) -> String {
     if !hir.functions.is_empty() {
         out.push_str("## Functions\n\n");
         for f in &hir.functions {
-            let ps: Vec<String> = f.params.iter().map(|p| format!("{}: {}", p.name, p.ty)).collect();
-            let ret = f.return_type.as_ref().map(|t| format!(" : {}", t)).unwrap_or_default();
-            out.push_str(&format!("### `fn {}({}){}`\n\n", f.name, ps.join(", "), ret));
+            let ps: Vec<String> = f
+                .params
+                .iter()
+                .map(|p| format!("{}: {}", p.name, p.ty))
+                .collect();
+            let ret = f
+                .return_type
+                .as_ref()
+                .map(|t| format!(" : {}", t))
+                .unwrap_or_default();
+            out.push_str(&format!(
+                "### `fn {}({}){}`\n\n",
+                f.name,
+                ps.join(", "),
+                ret
+            ));
             push_doc(&mut out, &f.doc);
         }
     }

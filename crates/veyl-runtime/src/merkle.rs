@@ -127,9 +127,7 @@ impl MerkleTree {
         let mut cur = self.root.as_ref()?;
         loop {
             match cur.as_ref() {
-                MerkleNode::Leaf {
-                    key: k, value, ..
-                } => {
+                MerkleNode::Leaf { key: k, value, .. } => {
                     if k == key {
                         return Some(value);
                     } else {

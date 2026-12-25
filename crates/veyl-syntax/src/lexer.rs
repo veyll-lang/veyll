@@ -1,6 +1,8 @@
 //! Hand-written lexer for Veyll.
 
-use crate::span::{Span, ByteIndex, FileId, SourceFile};
+#![allow(clippy::result_large_err)]
+
+use crate::span::{ByteIndex, FileId, SourceFile, Span};
 use crate::Diagnostic;
 
 /// Token types for Veyll.
@@ -190,7 +192,8 @@ pub struct Lexer {
 
 impl Lexer {
     pub fn new(file_id: FileId, source: &str) -> Self {
-        let source_file = SourceFile::new(file_id, format!("file_{}", file_id.0), source.to_string());
+        let source_file =
+            SourceFile::new(file_id, format!("file_{}", file_id.0), source.to_string());
         let char_indices: Vec<(usize, char)> = source.char_indices().collect();
         Self {
             source: source.to_string(),
@@ -201,7 +204,10 @@ impl Lexer {
     }
 
     fn byte_offset(&self) -> usize {
-        self.char_indices.get(self.pos).map(|(b, _)| *b).unwrap_or(self.source.len())
+        self.char_indices
+            .get(self.pos)
+            .map(|(b, _)| *b)
+            .unwrap_or(self.source.len())
     }
 
     pub fn tokenize(&mut self) -> (Vec<(Token, Span)>, Vec<Diagnostic>) {
@@ -210,7 +216,9 @@ impl Lexer {
 
         while !self.is_at_end() {
             self.skip_whitespace_and_comments();
-            if self.is_at_end() { break; }
+            if self.is_at_end() {
+                break;
+            }
 
             let start_byte = self.byte_offset();
             let start_loc = self.source_file.location(ByteIndex(start_byte));
@@ -219,7 +227,12 @@ impl Lexer {
                 Ok(token) => {
                     let end_byte = self.byte_offset();
                     let end_loc = self.source_file.location(ByteIndex(end_byte));
-                    let span = Span::new(ByteIndex(start_byte), ByteIndex(end_byte), start_loc, end_loc);
+                    let span = Span::new(
+                        ByteIndex(start_byte),
+                        ByteIndex(end_byte),
+                        start_loc,
+                        end_loc,
+                    );
                     tokens.push((token, span));
                 }
                 Err(e) => {
@@ -242,16 +255,36 @@ impl Lexer {
         let c = self.current_char();
 
         // Two-character operators (check first)
-        if self.match_two_char("~>") { return Ok(Token::Arrow); }
-        if self.match_two_char("=>") { return Ok(Token::FatArrow); }
-        if self.match_two_char("::") { return Ok(Token::ColonColon); }
-        if self.match_two_char("..") { return Ok(Token::DotDot); }
-        if self.match_two_char("==") { return Ok(Token::Eq); }
-        if self.match_two_char("!=") { return Ok(Token::Ne); }
-        if self.match_two_char("<=") { return Ok(Token::Le); }
-        if self.match_two_char(">=") { return Ok(Token::Ge); }
-        if self.match_two_char("&&") { return Ok(Token::And); }
-        if self.match_two_char("||") { return Ok(Token::Or); }
+        if self.match_two_char("~>") {
+            return Ok(Token::Arrow);
+        }
+        if self.match_two_char("=>") {
+            return Ok(Token::FatArrow);
+        }
+        if self.match_two_char("::") {
+            return Ok(Token::ColonColon);
+        }
+        if self.match_two_char("..") {
+            return Ok(Token::DotDot);
+        }
+        if self.match_two_char("==") {
+            return Ok(Token::Eq);
+        }
+        if self.match_two_char("!=") {
+            return Ok(Token::Ne);
+        }
+        if self.match_two_char("<=") {
+            return Ok(Token::Le);
+        }
+        if self.match_two_char(">=") {
+            return Ok(Token::Ge);
+        }
+        if self.match_two_char("&&") {
+            return Ok(Token::And);
+        }
+        if self.match_two_char("||") {
+            return Ok(Token::Or);
+        }
 
         // Single-character tokens
         match c {
@@ -268,35 +301,99 @@ impl Lexer {
                 }
                 Ok(Token::DocComment(text.trim().to_string()))
             }
-            '+' => { self.advance(); Ok(Token::Plus) }
-            '-' => { self.advance(); Ok(Token::Minus) }
-            '*' => { self.advance(); Ok(Token::Star) }
-            '%' => { self.advance(); Ok(Token::Percent) }
+            '+' => {
+                self.advance();
+                Ok(Token::Plus)
+            }
+            '-' => {
+                self.advance();
+                Ok(Token::Minus)
+            }
+            '*' => {
+                self.advance();
+                Ok(Token::Star)
+            }
+            '%' => {
+                self.advance();
+                Ok(Token::Percent)
+            }
             '/' => {
                 if self.peek_char() == '/' || self.peek_char() == '*' {
                     // Will be handled by skip_whitespace_and_comments
                     Err(self.error("Unexpected '/'".to_string()))
                 } else {
-                    self.advance(); Ok(Token::Slash)
+                    self.advance();
+                    Ok(Token::Slash)
                 }
             }
-            '<' => { self.advance(); Ok(Token::Lt) }
-            '>' => { self.advance(); Ok(Token::Gt) }
-            '!' => { self.advance(); Ok(Token::Not) }
-            '|' => { self.advance(); Ok(Token::Pipe) }
-            '=' => { self.advance(); Ok(Token::Assign) }
-            ':' => { self.advance(); Ok(Token::Colon) }
-            ',' => { self.advance(); Ok(Token::Comma) }
-            ';' => { self.advance(); Ok(Token::Semicolon) }
-            '(' => { self.advance(); Ok(Token::LParen) }
-            ')' => { self.advance(); Ok(Token::RParen) }
-            '{' => { self.advance(); Ok(Token::LBrace) }
-            '}' => { self.advance(); Ok(Token::RBrace) }
-            '[' => { self.advance(); Ok(Token::LBracket) }
-            ']' => { self.advance(); Ok(Token::RBracket) }
-            '.' => { self.advance(); Ok(Token::Dot) }
-            '@' => { self.advance(); Ok(Token::At) }
-            '#' => { self.advance(); Ok(Token::Hash) }
+            '<' => {
+                self.advance();
+                Ok(Token::Lt)
+            }
+            '>' => {
+                self.advance();
+                Ok(Token::Gt)
+            }
+            '!' => {
+                self.advance();
+                Ok(Token::Not)
+            }
+            '|' => {
+                self.advance();
+                Ok(Token::Pipe)
+            }
+            '=' => {
+                self.advance();
+                Ok(Token::Assign)
+            }
+            ':' => {
+                self.advance();
+                Ok(Token::Colon)
+            }
+            ',' => {
+                self.advance();
+                Ok(Token::Comma)
+            }
+            ';' => {
+                self.advance();
+                Ok(Token::Semicolon)
+            }
+            '(' => {
+                self.advance();
+                Ok(Token::LParen)
+            }
+            ')' => {
+                self.advance();
+                Ok(Token::RParen)
+            }
+            '{' => {
+                self.advance();
+                Ok(Token::LBrace)
+            }
+            '}' => {
+                self.advance();
+                Ok(Token::RBrace)
+            }
+            '[' => {
+                self.advance();
+                Ok(Token::LBracket)
+            }
+            ']' => {
+                self.advance();
+                Ok(Token::RBracket)
+            }
+            '.' => {
+                self.advance();
+                Ok(Token::Dot)
+            }
+            '@' => {
+                self.advance();
+                Ok(Token::At)
+            }
+            '#' => {
+                self.advance();
+                Ok(Token::Hash)
+            }
             '"' => self.scan_string(),
             c if c.is_ascii_digit() => self.scan_number(),
             c if c.is_ascii_alphabetic() || c == '_' => self.scan_ident(),
@@ -345,7 +442,9 @@ impl Lexer {
             }
             if self.current_char() == '.' {
                 // Stop before range operator `..`
-                if self.peek_char() == '.' || is_float { break; }
+                if self.peek_char() == '.' || is_float {
+                    break;
+                }
                 is_float = true;
             }
             value.push(self.current_char());
@@ -353,15 +452,23 @@ impl Lexer {
         }
 
         if is_float {
-            value.parse::<f64>().map(Token::Float).map_err(|_| self.error("Invalid float".to_string()))
+            value
+                .parse::<f64>()
+                .map(Token::Float)
+                .map_err(|_| self.error("Invalid float".to_string()))
         } else {
-            value.parse::<i64>().map(Token::Int).map_err(|_| self.error("Invalid integer".to_string()))
+            value
+                .parse::<i64>()
+                .map(Token::Int)
+                .map_err(|_| self.error("Invalid integer".to_string()))
         }
     }
 
     fn scan_ident(&mut self) -> Result<Token, Diagnostic> {
         let mut value = String::new();
-        while !self.is_at_end() && (self.current_char().is_ascii_alphanumeric() || self.current_char() == '_') {
+        while !self.is_at_end()
+            && (self.current_char().is_ascii_alphanumeric() || self.current_char() == '_')
+        {
             value.push(self.current_char());
             self.advance();
         }
@@ -408,7 +515,12 @@ impl Lexer {
 
     fn match_two_char(&mut self, expected: &str) -> bool {
         if self.pos + 1 < self.char_indices.len() {
-            let s: String = [self.char_indices[self.pos].1, self.char_indices[self.pos + 1].1].iter().collect();
+            let s: String = [
+                self.char_indices[self.pos].1,
+                self.char_indices[self.pos + 1].1,
+            ]
+            .iter()
+            .collect();
             if s == expected {
                 self.pos += 2;
                 return true;
@@ -446,15 +558,24 @@ impl Lexer {
     }
 
     fn current_char(&self) -> char {
-        self.char_indices.get(self.pos).map(|(_, c)| *c).unwrap_or('\0')
+        self.char_indices
+            .get(self.pos)
+            .map(|(_, c)| *c)
+            .unwrap_or('\0')
     }
 
     fn peek_char(&self) -> char {
-        self.char_indices.get(self.pos + 1).map(|(_, c)| *c).unwrap_or('\0')
+        self.char_indices
+            .get(self.pos + 1)
+            .map(|(_, c)| *c)
+            .unwrap_or('\0')
     }
 
     fn peek_char_at(&self, offset: usize) -> char {
-        self.char_indices.get(self.pos + offset).map(|(_, c)| *c).unwrap_or('\0')
+        self.char_indices
+            .get(self.pos + offset)
+            .map(|(_, c)| *c)
+            .unwrap_or('\0')
     }
 
     fn advance(&mut self) -> char {

@@ -87,7 +87,9 @@ impl LspServer {
             "textDocument/didOpen" => {
                 if let (Some(uri), Some(text)) = (
                     params.pointer("/textDocument/uri").and_then(|v| v.as_str()),
-                    params.pointer("/textDocument/text").and_then(|v| v.as_str()),
+                    params
+                        .pointer("/textDocument/text")
+                        .and_then(|v| v.as_str()),
                 ) {
                     self.documents.insert(uri.to_string(), text.to_string());
                     return vec![self.publish_diagnostics(uri, text)];
@@ -287,8 +289,10 @@ impl LspServer {
             while let Some(rel) = line_str[search_from..].find(&old_name) {
                 let start = search_from + rel;
                 let end = start + old_name.len();
-                let left_ok = start == 0 || !is_ident_char(line_str[..start].chars().next_back().unwrap());
-                let right_ok = end == line_str.len() || !is_ident_char(line_str[end..].chars().next().unwrap());
+                let left_ok =
+                    start == 0 || !is_ident_char(line_str[..start].chars().next_back().unwrap());
+                let right_ok = end == line_str.len()
+                    || !is_ident_char(line_str[end..].chars().next().unwrap());
                 if left_ok && right_ok {
                     edits.push(json!({
                         "range": {
@@ -399,10 +403,35 @@ impl LspServer {
             }
         }
         const KEYWORDS: &[&str] = &[
-            "state", "constraint", "invariant", "branch", "commit", "revert",
-            "fn", "struct", "enum", "trait", "impl", "const", "let", "if",
-            "else", "match", "for", "while", "return", "assert", "assume",
-            "requires", "ensures", "modifies", "forall", "exists", "use", "pub", "test",
+            "state",
+            "constraint",
+            "invariant",
+            "branch",
+            "commit",
+            "revert",
+            "fn",
+            "struct",
+            "enum",
+            "trait",
+            "impl",
+            "const",
+            "let",
+            "if",
+            "else",
+            "match",
+            "for",
+            "while",
+            "return",
+            "assert",
+            "assume",
+            "requires",
+            "ensures",
+            "modifies",
+            "forall",
+            "exists",
+            "use",
+            "pub",
+            "test",
         ];
         for kw in KEYWORDS {
             items.push(json!({
@@ -412,9 +441,23 @@ impl LspServer {
             }));
         }
         const TYPES_AND_STD: &[&str] = &[
-            "Int", "Float", "Bool", "String", "Option", "Result", "List", "Map",
-            "std::core", "std::math", "std::collections", "std::string", "std::linalg",
-            "std::graph", "std::encoding", "std::csv", "std::stats",
+            "Int",
+            "Float",
+            "Bool",
+            "String",
+            "Option",
+            "Result",
+            "List",
+            "Map",
+            "std::core",
+            "std::math",
+            "std::collections",
+            "std::string",
+            "std::linalg",
+            "std::graph",
+            "std::encoding",
+            "std::csv",
+            "std::stats",
         ];
         for ty in TYPES_AND_STD {
             items.push(json!({
@@ -426,7 +469,10 @@ impl LspServer {
         Value::Array(items)
     }
 
-    fn extract_doc_pos<'a>(&'a self, params: &'a Value) -> Option<(&'a str, &'a str, usize, usize)> {
+    fn extract_doc_pos<'a>(
+        &'a self,
+        params: &'a Value,
+    ) -> Option<(&'a str, &'a str, usize, usize)> {
         let uri = params.pointer("/textDocument/uri")?.as_str()?;
         let text = self.documents.get(uri)?.as_str();
         let line = params.pointer("/position/line")?.as_u64()? as usize;
@@ -627,7 +673,10 @@ fn main() { spend(1500) }
         assert_eq!(diags.len(), 1);
         assert_eq!(diags[0]["method"], "textDocument/publishDiagnostics");
         let diag_arr = diags[0]["params"]["diagnostics"].as_array().unwrap();
-        assert!(!diag_arr.is_empty(), "expected pruned branch warning diagnostic");
+        assert!(
+            !diag_arr.is_empty(),
+            "expected pruned branch warning diagnostic"
+        );
         assert!(diag_arr[0]["message"].as_str().unwrap().contains("PRUNED"));
 
         // Hover on `Balance` at line 1, char 6
@@ -670,7 +719,13 @@ fn main() { spend(1500) }
                 "newName": "Funds"
             }
         }));
-        assert!(rename[0]["result"]["changes"][uri].as_array().unwrap().len() >= 4);
+        assert!(
+            rename[0]["result"]["changes"][uri]
+                .as_array()
+                .unwrap()
+                .len()
+                >= 4
+        );
 
         // Completion items
         let comp = srv.handle_message(json!({

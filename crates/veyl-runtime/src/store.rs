@@ -18,7 +18,11 @@ impl StateHash {
     }
 
     pub fn short(&self) -> String {
-        format!("0x{}..{}", hex::encode(&self.0[..2]), hex::encode(&self.0[30..]))
+        format!(
+            "0x{}..{}",
+            hex::encode(&self.0[..2]),
+            hex::encode(&self.0[30..])
+        )
     }
 
     /// Match a user-supplied hash query (full hex, 0x-prefixed, prefix >= 4 chars, or 0xaaaa..bbbb).
@@ -234,7 +238,11 @@ impl StateStore {
     }
 
     /// Compute state diff between two ticks.
-    pub fn diff(&self, from_tick: i64, to_tick: i64) -> Vec<(String, Option<StateValue>, Option<StateValue>)> {
+    pub fn diff(
+        &self,
+        from_tick: i64,
+        to_tick: i64,
+    ) -> Vec<(String, Option<StateValue>, Option<StateValue>)> {
         let from_vals = self.get_all_at_tick(from_tick);
         let to_vals = self.get_all_at_tick(to_tick);
         let mut names = std::collections::BTreeSet::new();
@@ -273,7 +281,10 @@ impl StateStore {
 
     /// Get all state names at the latest tick.
     pub fn state_names(&self) -> Vec<String> {
-        self.get_all_at_tick(self.max_tick()).keys().cloned().collect()
+        self.get_all_at_tick(self.max_tick())
+            .keys()
+            .cloned()
+            .collect()
     }
 }
 

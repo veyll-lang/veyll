@@ -112,15 +112,11 @@ impl QueryDatabase {
             }
         }
         self.revision.0 += 1;
-        let file_id = self
-            .inputs
-            .get(&key)
-            .map(|e| e.file_id)
-            .unwrap_or_else(|| {
-                let id = FileId::new(self.next_file_id);
-                self.next_file_id += 1;
-                id
-            });
+        let file_id = self.inputs.get(&key).map(|e| e.file_id).unwrap_or_else(|| {
+            let id = FileId::new(self.next_file_id);
+            self.next_file_id += 1;
+            id
+        });
         self.inputs.insert(
             key,
             InputEntry {
@@ -133,6 +129,7 @@ impl QueryDatabase {
     }
 
     /// Load a `.vyl` file from disk into the query database.
+    #[allow(clippy::result_large_err)]
     pub fn load_file_from_disk(&mut self, path: &Path) -> Result<bool, Diagnostic> {
         let src = std::fs::read_to_string(path).map_err(|e| {
             Diagnostic::error(
@@ -289,8 +286,7 @@ impl QueryDatabase {
             mir_hashes: self.persisted_mir_hashes.clone(),
         };
         let out_path = cache_dir.join("query-db.json");
-        let json = serde_json::to_string_pretty(&persisted)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+        let json = serde_json::to_string_pretty(&persisted).map_err(std::io::Error::other)?;
         std::fs::write(&out_path, json)?;
         Ok(out_path)
     }
@@ -370,7 +366,8 @@ mod tests {
     fn test_early_cutoff_on_comment_edit() {
         let mut db = QueryDatabase::new();
         let path = Path::new("src/ledger.vyl");
-        let src1 = "state Balance(t) : Int = 100\nconstraint NonNeg { forall t: Balance(t) >= 0 }\n";
+        let src1 =
+            "state Balance(t) : Int = 100\nconstraint NonNeg { forall t: Balance(t) >= 0 }\n";
         db.set_file_content(path, src1);
         let hir1 = db.hir_query(path).unwrap();
         assert_eq!(db.stats().hir_misses, 1);

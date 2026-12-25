@@ -180,11 +180,7 @@ fn emit_expr_ops(expr: &HirExpr, out: &mut Vec<Opcode>) {
 pub struct BytecodeVM;
 
 impl BytecodeVM {
-    pub fn eval_chunk(
-        ops: &[Opcode],
-        store: &StateStore,
-        tick: i64,
-    ) -> Result<StateValue, String> {
+    pub fn eval_chunk(ops: &[Opcode], store: &StateStore, tick: i64) -> Result<StateValue, String> {
         let mut stack: Vec<StateValue> = Vec::new();
         for op in ops {
             match op {
@@ -288,6 +284,8 @@ impl BytecodeVM {
                 Opcode::Halt => break,
             }
         }
-        stack.pop().ok_or_else(|| "Empty bytecode stack".to_string())
+        stack
+            .pop()
+            .ok_or_else(|| "Empty bytecode stack".to_string())
     }
 }

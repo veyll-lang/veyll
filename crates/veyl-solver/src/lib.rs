@@ -141,13 +141,15 @@ pub fn run_module_tests(module: &HirModule) -> Result<Vec<TestOutcome>, Vec<Diag
     Ok(outcomes)
 }
 
+type ClosureRecord = (Vec<String>, HirExpr, BTreeMap<String, StateValue>);
+
 struct Solver<'a> {
     module: &'a HirModule,
     consts: BTreeMap<String, StateValue>,
     branches: BTreeMap<String, &'a HirBranch>,
     functions: BTreeMap<String, &'a HirFunction>,
     methods: BTreeMap<(String, String), &'a HirFunction>,
-    closures: std::cell::RefCell<BTreeMap<u64, (Vec<String>, HirExpr, BTreeMap<String, StateValue>)>>,
+    closures: std::cell::RefCell<BTreeMap<u64, ClosureRecord>>,
     next_closure_id: std::cell::Cell<u64>,
     next_timeline_id: u64,
     threads: usize,
@@ -262,7 +264,14 @@ impl<'a> Solver<'a> {
 
     fn finalize_solve(mut self, active: Vec<Timeline>) -> Result<SolveResult, Vec<Diagnostic>> {
         let mut surviving = BTreeMap::new();
-        if self.threads > 1 && active.len() >= 2 && self.module.constraints.iter().any(|c| c.quantifier == Quantifier::Exists) {
+        if self.threads > 1
+            && active.len() >= 2
+            && self
+                .module
+                .constraints
+                .iter()
+                .any(|c| c.quantifier == Quantifier::Exists)
+        {
             let module = self.module;
             let consts = &self.consts;
             let branches = &self.branches;
@@ -586,8 +595,10 @@ impl<'a> Solver<'a> {
                     if let Some(branch) = self.branches.get(name).copied() {
                         let mut next_active = Vec::new();
                         if self.threads > 1 && active.len() >= 2 {
-                            let has_commit = branch.arms.iter().any(|a| a.kind == BranchKind::Commit);
-                            let has_revert = branch.arms.iter().any(|a| a.kind == BranchKind::Revert);
+                            let has_commit =
+                                branch.arms.iter().any(|a| a.kind == BranchKind::Commit);
+                            let has_revert =
+                                branch.arms.iter().any(|a| a.kind == BranchKind::Revert);
                             let slots_per_parent = (has_commit as u64) + (has_revert as u64);
                             let base_id = self.next_timeline_id;
                             self.next_timeline_id += (active.len() as u64) * slots_per_parent;
@@ -599,28 +610,37 @@ impl<'a> Solver<'a> {
                             let methods = &self.methods;
                             let locals_ref: &BTreeMap<String, StateValue> = locals;
 
-                            let results = parallel::parallel_map_indexed(&active, self.threads, |i, tl| {
-                                let mut worker = Solver {
-                                    module,
-                                    consts: consts.clone(),
-                                    branches: branches.clone(),
-                                    functions: functions.clone(),
-                                    methods: methods.clone(),
-                                    closures: std::cell::RefCell::new(BTreeMap::new()),
-                                    next_closure_id: std::cell::Cell::new(1),
-                                    next_timeline_id: base_id + (i as u64) * slots_per_parent,
-                                    threads: 1,
-                                    limits: self.limits,
-                                    pruned: Vec::new(),
-                                    converged: Vec::new(),
-                                };
-                                let mut args = Vec::with_capacity(arg_exprs.len());
-                                for a in arg_exprs {
-                                    args.push(worker.eval_expr(a, tl.current_tick, &tl.store, locals_ref)?);
-                                }
-                                let children = worker.fork_branch(tl, branch, &args)?;
-                                Ok::<(Vec<Timeline>, Vec<PrunedBranch>), Vec<Diagnostic>>((children, worker.pruned))
-                            });
+                            let results =
+                                parallel::parallel_map_indexed(&active, self.threads, |i, tl| {
+                                    let mut worker = Solver {
+                                        module,
+                                        consts: consts.clone(),
+                                        branches: branches.clone(),
+                                        functions: functions.clone(),
+                                        methods: methods.clone(),
+                                        closures: std::cell::RefCell::new(BTreeMap::new()),
+                                        next_closure_id: std::cell::Cell::new(1),
+                                        next_timeline_id: base_id + (i as u64) * slots_per_parent,
+                                        threads: 1,
+                                        limits: self.limits,
+                                        pruned: Vec::new(),
+                                        converged: Vec::new(),
+                                    };
+                                    let mut args = Vec::with_capacity(arg_exprs.len());
+                                    for a in arg_exprs {
+                                        args.push(worker.eval_expr(
+                                            a,
+                                            tl.current_tick,
+                                            &tl.store,
+                                            locals_ref,
+                                        )?);
+                                    }
+                                    let children = worker.fork_branch(tl, branch, &args)?;
+                                    Ok::<(Vec<Timeline>, Vec<PrunedBranch>), Vec<Diagnostic>>((
+                                        children,
+                                        worker.pruned,
+                                    ))
+                                });
 
                             for res in results {
                                 let (children, pruned) = res?;
@@ -631,7 +651,12 @@ impl<'a> Solver<'a> {
                             for tl in &active {
                                 let mut args = Vec::with_capacity(arg_exprs.len());
                                 for a in arg_exprs {
-                                    args.push(self.eval_expr(a, tl.current_tick, &tl.store, locals)?);
+                                    args.push(self.eval_expr(
+                                        a,
+                                        tl.current_tick,
+                                        &tl.store,
+                                        locals,
+                                    )?);
                                 }
                                 let children = self.fork_branch(tl, branch, &args)?;
                                 next_active.extend(children);
@@ -975,12 +1000,14 @@ impl<'a> Solver<'a> {
             HirExpr::FieldAccess { base, field, span } => {
                 let b = self.eval_expr(base, current_tick, store, locals)?;
                 match b {
-                    StateValue::Struct { fields, name } => fields.get(field).cloned().ok_or_else(|| {
-                        vec![Diagnostic::error(
-                            format!("Struct '{}' has no field '{}'", name, field),
-                            *span,
-                        )]
-                    }),
+                    StateValue::Struct { fields, name } => {
+                        fields.get(field).cloned().ok_or_else(|| {
+                            vec![Diagnostic::error(
+                                format!("Struct '{}' has no field '{}'", name, field),
+                                *span,
+                            )]
+                        })
+                    }
                     _ => Err(vec![Diagnostic::error(
                         "Field access requires a struct value",
                         *span,
@@ -1009,22 +1036,38 @@ impl<'a> Solver<'a> {
                     },
                     "to_string" => return Ok(StateValue::String(rec.display_string())),
                     "is_some" => {
-                        if let StateValue::Enum { enum_name, variant, .. } = &rec {
-                            return Ok(StateValue::Bool(enum_name == "Option" && variant == "Some"));
+                        if let StateValue::Enum {
+                            enum_name, variant, ..
+                        } = &rec
+                        {
+                            return Ok(StateValue::Bool(
+                                enum_name == "Option" && variant == "Some",
+                            ));
                         }
                     }
                     "is_none" => {
-                        if let StateValue::Enum { enum_name, variant, .. } = &rec {
-                            return Ok(StateValue::Bool(enum_name == "Option" && variant == "None"));
+                        if let StateValue::Enum {
+                            enum_name, variant, ..
+                        } = &rec
+                        {
+                            return Ok(StateValue::Bool(
+                                enum_name == "Option" && variant == "None",
+                            ));
                         }
                     }
                     "is_ok" => {
-                        if let StateValue::Enum { enum_name, variant, .. } = &rec {
+                        if let StateValue::Enum {
+                            enum_name, variant, ..
+                        } = &rec
+                        {
                             return Ok(StateValue::Bool(enum_name == "Result" && variant == "Ok"));
                         }
                     }
                     "is_err" => {
-                        if let StateValue::Enum { enum_name, variant, .. } = &rec {
+                        if let StateValue::Enum {
+                            enum_name, variant, ..
+                        } = &rec
+                        {
                             return Ok(StateValue::Bool(enum_name == "Result" && variant == "Err"));
                         }
                     }
@@ -1039,7 +1082,11 @@ impl<'a> Solver<'a> {
                     StateValue::String(_) => "String".to_string(),
                     _ => String::new(),
                 };
-                if let Some(m_fn) = self.methods.get(&(type_name.clone(), method.clone())).copied() {
+                if let Some(m_fn) = self
+                    .methods
+                    .get(&(type_name.clone(), method.clone()))
+                    .copied()
+                {
                     if let Some(intr) = &m_fn.intrinsic {
                         let mut all_args = Vec::with_capacity(1 + eval_args.len());
                         all_args.push(rec);
@@ -1050,7 +1097,7 @@ impl<'a> Solver<'a> {
                     if let Some(first_p) = m_fn.params.first() {
                         m_locals.insert(first_p.name.clone(), rec);
                     }
-                    for (p, v) in m_fn.params.iter().skip(1).zip(eval_args.into_iter()) {
+                    for (p, v) in m_fn.params.iter().skip(1).zip(eval_args) {
                         m_locals.insert(p.name.clone(), v);
                     }
                     self.eval_pure_block(&m_fn.body, current_tick, store, &mut m_locals)
@@ -1138,15 +1185,24 @@ impl<'a> Solver<'a> {
                 match name.as_str() {
                     "sin" => match eval_args.first() {
                         Some(StateValue::Float(f)) => Ok(StateValue::Float(f.sin())),
-                        _ => Err(vec![Diagnostic::error("sin() expects Float", Span::default())]),
+                        _ => Err(vec![Diagnostic::error(
+                            "sin() expects Float",
+                            Span::default(),
+                        )]),
                     },
                     "cos" => match eval_args.first() {
                         Some(StateValue::Float(f)) => Ok(StateValue::Float(f.cos())),
-                        _ => Err(vec![Diagnostic::error("cos() expects Float", Span::default())]),
+                        _ => Err(vec![Diagnostic::error(
+                            "cos() expects Float",
+                            Span::default(),
+                        )]),
                     },
                     "sqrt" => match eval_args.first() {
                         Some(StateValue::Float(f)) => Ok(StateValue::Float(f.sqrt())),
-                        _ => Err(vec![Diagnostic::error("sqrt() expects Float", Span::default())]),
+                        _ => Err(vec![Diagnostic::error(
+                            "sqrt() expects Float",
+                            Span::default(),
+                        )]),
                     },
                     "abs" => match eval_args.first() {
                         Some(StateValue::Float(f)) => Ok(StateValue::Float(f.abs())),
@@ -1163,7 +1219,10 @@ impl<'a> Solver<'a> {
                         (Some(StateValue::Float(a)), Some(StateValue::Float(b))) => {
                             Ok(StateValue::Float(a.min(*b)))
                         }
-                        _ => Err(vec![Diagnostic::error("min() type mismatch", Span::default())]),
+                        _ => Err(vec![Diagnostic::error(
+                            "min() type mismatch",
+                            Span::default(),
+                        )]),
                     },
                     "max" => match (eval_args.first(), eval_args.get(1)) {
                         (Some(StateValue::Int(a)), Some(StateValue::Int(b))) => {
@@ -1172,7 +1231,10 @@ impl<'a> Solver<'a> {
                         (Some(StateValue::Float(a)), Some(StateValue::Float(b))) => {
                             Ok(StateValue::Float(a.max(*b)))
                         }
-                        _ => Err(vec![Diagnostic::error("max() type mismatch", Span::default())]),
+                        _ => Err(vec![Diagnostic::error(
+                            "max() type mismatch",
+                            Span::default(),
+                        )]),
                     },
                     "len" => match eval_args.first() {
                         Some(StateValue::List(v) | StateValue::Tuple(v)) => {
@@ -1180,7 +1242,10 @@ impl<'a> Solver<'a> {
                         }
                         Some(StateValue::Map(m)) => Ok(StateValue::Int(m.len() as i64)),
                         Some(StateValue::String(s)) => Ok(StateValue::Int(s.len() as i64)),
-                        _ => Err(vec![Diagnostic::error("len() type mismatch", Span::default())]),
+                        _ => Err(vec![Diagnostic::error(
+                            "len() type mismatch",
+                            Span::default(),
+                        )]),
                     },
                     "push" => match (eval_args.first(), eval_args.get(1)) {
                         (Some(StateValue::List(v)), Some(item)) => {
@@ -1188,7 +1253,10 @@ impl<'a> Solver<'a> {
                             next.push(item.clone());
                             Ok(StateValue::List(next))
                         }
-                        _ => Err(vec![Diagnostic::error("push() expects List and item", Span::default())]),
+                        _ => Err(vec![Diagnostic::error(
+                            "push() expects List and item",
+                            Span::default(),
+                        )]),
                     },
                     "map_new" => Ok(StateValue::Map(BTreeMap::new())),
                     "map_get" => match (eval_args.first(), eval_args.get(1)) {
@@ -1207,14 +1275,13 @@ impl<'a> Solver<'a> {
                                 })
                             }
                         }
-                        _ => Err(vec![Diagnostic::error("map_get() expects Map and String", Span::default())]),
+                        _ => Err(vec![Diagnostic::error(
+                            "map_get() expects Map and String",
+                            Span::default(),
+                        )]),
                     },
                     "map_set" => match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
-                        (
-                            Some(StateValue::Map(m)),
-                            Some(StateValue::String(k)),
-                            Some(val),
-                        ) => {
+                        (Some(StateValue::Map(m)), Some(StateValue::String(k)), Some(val)) => {
                             let mut next = m.clone();
                             next.insert(k.clone(), val.clone());
                             Ok(StateValue::Map(next))
@@ -1229,7 +1296,7 @@ impl<'a> Solver<'a> {
                             let closure_rec = self.closures.borrow().get(&id).cloned();
                             if let Some((c_params, c_body, c_env)) = closure_rec {
                                 let mut c_locals = c_env;
-                                for (p, v) in c_params.iter().zip(eval_args.into_iter()) {
+                                for (p, v) in c_params.iter().zip(eval_args) {
                                     c_locals.insert(p.clone(), v);
                                 }
                                 return self.eval_expr(&c_body, current_tick, store, &c_locals);
@@ -1240,7 +1307,7 @@ impl<'a> Solver<'a> {
                                 return self.eval_intrinsic(intr, &eval_args, Span::default());
                             }
                             let mut fn_locals = BTreeMap::new();
-                            for (p, v) in func.params.iter().zip(eval_args.into_iter()) {
+                            for (p, v) in func.params.iter().zip(eval_args) {
                                 fn_locals.insert(p.name.clone(), v);
                             }
                             for req in &func.contract.requires {
@@ -1380,7 +1447,12 @@ impl<'a> Solver<'a> {
                 } => {
                     let c = self.eval_expr(cond, current_tick, store, fn_locals)?;
                     if c.is_truthy() {
-                        match self.eval_pure_block_flow(then_block, current_tick, store, fn_locals)? {
+                        match self.eval_pure_block_flow(
+                            then_block,
+                            current_tick,
+                            store,
+                            fn_locals,
+                        )? {
                             EvalFlow::Return(v) => return Ok(EvalFlow::Return(v)),
                             EvalFlow::Continue(v) => last = v,
                         }
@@ -1417,7 +1489,10 @@ impl<'a> Solver<'a> {
                 }
                 HirStmt::While { cond, body, span } => {
                     let mut iters = 0usize;
-                    while self.eval_expr(cond, current_tick, store, fn_locals)?.is_truthy() {
+                    while self
+                        .eval_expr(cond, current_tick, store, fn_locals)?
+                        .is_truthy()
+                    {
                         if iters >= MAX_WHILE_ITERATIONS {
                             return Err(vec![Diagnostic::error(
                                 "While loop exceeded maximum bound",
@@ -1602,22 +1677,30 @@ impl<'a> Solver<'a> {
             "veyl.math.float_to_int" => Ok(StateValue::Int(expect_f(0)? as i64)),
             "veyl.math.checked_add" => {
                 let (a, b) = (expect_i(0)?, expect_i(1)?);
-                Ok(a.checked_add(b).map(|v| opt_some(StateValue::Int(v))).unwrap_or_else(opt_none))
+                Ok(a.checked_add(b)
+                    .map(|v| opt_some(StateValue::Int(v)))
+                    .unwrap_or_else(opt_none))
             }
             "veyl.math.checked_sub" => {
                 let (a, b) = (expect_i(0)?, expect_i(1)?);
-                Ok(a.checked_sub(b).map(|v| opt_some(StateValue::Int(v))).unwrap_or_else(opt_none))
+                Ok(a.checked_sub(b)
+                    .map(|v| opt_some(StateValue::Int(v)))
+                    .unwrap_or_else(opt_none))
             }
             "veyl.math.checked_mul" => {
                 let (a, b) = (expect_i(0)?, expect_i(1)?);
-                Ok(a.checked_mul(b).map(|v| opt_some(StateValue::Int(v))).unwrap_or_else(opt_none))
+                Ok(a.checked_mul(b)
+                    .map(|v| opt_some(StateValue::Int(v)))
+                    .unwrap_or_else(opt_none))
             }
             "veyl.math.checked_div" => {
                 let (a, b) = (expect_i(0)?, expect_i(1)?);
                 if b == 0 {
                     Ok(opt_none())
                 } else {
-                    Ok(a.checked_div(b).map(|v| opt_some(StateValue::Int(v))).unwrap_or_else(opt_none))
+                    Ok(a.checked_div(b)
+                        .map(|v| opt_some(StateValue::Int(v)))
+                        .unwrap_or_else(opt_none))
                 }
             }
             "veyl.math.saturating_add" => {
@@ -1646,14 +1729,18 @@ impl<'a> Solver<'a> {
                         .checked_pow(diff)
                         .and_then(|f| mantissa.checked_mul(f))
                         .and_then(|v| i64::try_from(v).ok());
-                    Ok(res.map(|v| opt_some(StateValue::Int(v))).unwrap_or_else(opt_none))
+                    Ok(res
+                        .map(|v| opt_some(StateValue::Int(v)))
+                        .unwrap_or_else(opt_none))
                 } else {
                     let diff = (from_scale - to_scale) as u32;
                     let res = 10_i128
                         .checked_pow(diff)
                         .and_then(|d| round_div_i128(mantissa, d, mode))
                         .and_then(|v| i64::try_from(v).ok());
-                    Ok(res.map(|v| opt_some(StateValue::Int(v))).unwrap_or_else(opt_none))
+                    Ok(res
+                        .map(|v| opt_some(StateValue::Int(v)))
+                        .unwrap_or_else(opt_none))
                 }
             }
             "veyl.decimal.checked_mul_div" => {
@@ -1665,7 +1752,9 @@ impl<'a> Solver<'a> {
                     .checked_mul(b)
                     .and_then(|prod| round_div_i128(prod, denom, mode))
                     .and_then(|v| i64::try_from(v).ok());
-                Ok(res.map(|v| opt_some(StateValue::Int(v))).unwrap_or_else(opt_none))
+                Ok(res
+                    .map(|v| opt_some(StateValue::Int(v)))
+                    .unwrap_or_else(opt_none))
             }
             "veyl.list.push" => match (args.first(), args.get(1)) {
                 (Some(StateValue::List(xs)), Some(item)) => {
@@ -1673,7 +1762,10 @@ impl<'a> Solver<'a> {
                     next.push(item.clone());
                     Ok(StateValue::List(next))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.list.push expects (List, item)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.list.push expects (List, item)",
+                    span,
+                )]),
             },
             "veyl.list.pop" => match args.first() {
                 Some(StateValue::List(xs)) => {
@@ -1687,7 +1779,10 @@ impl<'a> Solver<'a> {
                     next.pop();
                     Ok(StateValue::List(next))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.list.drop_last expects List", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.list.drop_last expects List",
+                    span,
+                )]),
             },
             "veyl.list.get" => match (args.first(), args.get(1)) {
                 (Some(StateValue::List(xs)), Some(StateValue::Int(i))) => {
@@ -1697,7 +1792,10 @@ impl<'a> Solver<'a> {
                         Ok(opt_none())
                     }
                 }
-                _ => Err(vec![Diagnostic::error("veyl.list.get expects (List, Int)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.list.get expects (List, Int)",
+                    span,
+                )]),
             },
             "veyl.list.set" => match (args.first(), args.get(1), args.get(2)) {
                 (Some(StateValue::List(xs)), Some(StateValue::Int(i)), Some(val)) => {
@@ -1707,10 +1805,17 @@ impl<'a> Solver<'a> {
                     }
                     Ok(StateValue::List(next))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.list.set expects (List, Int, val)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.list.set expects (List, Int, val)",
+                    span,
+                )]),
             },
             "veyl.list.slice" => match (args.first(), args.get(1), args.get(2)) {
-                (Some(StateValue::List(xs)), Some(StateValue::Int(s)), Some(StateValue::Int(e))) => {
+                (
+                    Some(StateValue::List(xs)),
+                    Some(StateValue::Int(s)),
+                    Some(StateValue::Int(e)),
+                ) => {
                     let len = xs.len();
                     let lo = (*s).max(0) as usize;
                     let hi = (*e).max(0) as usize;
@@ -1718,7 +1823,10 @@ impl<'a> Solver<'a> {
                     let hi = hi.min(len).max(lo);
                     Ok(StateValue::List(xs[lo..hi].to_vec()))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.list.slice expects (List, Int, Int)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.list.slice expects (List, Int, Int)",
+                    span,
+                )]),
             },
             "veyl.list.concat" => match (args.first(), args.get(1)) {
                 (Some(StateValue::List(a)), Some(StateValue::List(b))) => {
@@ -1727,7 +1835,10 @@ impl<'a> Solver<'a> {
                     next.extend(b.iter().cloned());
                     Ok(StateValue::List(next))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.list.concat expects (List, List)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.list.concat expects (List, List)",
+                    span,
+                )]),
             },
             "veyl.list.reverse" => match args.first() {
                 Some(StateValue::List(xs)) => {
@@ -1735,7 +1846,10 @@ impl<'a> Solver<'a> {
                     next.reverse();
                     Ok(StateValue::List(next))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.list.reverse expects List", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.list.reverse expects List",
+                    span,
+                )]),
             },
             "veyl.list.sort_int" => match args.first() {
                 Some(StateValue::List(xs)) => {
@@ -1743,13 +1857,23 @@ impl<'a> Solver<'a> {
                     for x in xs {
                         match x {
                             StateValue::Int(i) => ints.push(*i),
-                            _ => return Err(vec![Diagnostic::error("veyl.list.sort_int expects List<Int>", span)]),
+                            _ => {
+                                return Err(vec![Diagnostic::error(
+                                    "veyl.list.sort_int expects List<Int>",
+                                    span,
+                                )])
+                            }
                         }
                     }
                     ints.sort();
-                    Ok(StateValue::List(ints.into_iter().map(StateValue::Int).collect()))
+                    Ok(StateValue::List(
+                        ints.into_iter().map(StateValue::Int).collect(),
+                    ))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.list.sort_int expects List<Int>", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.list.sort_int expects List<Int>",
+                    span,
+                )]),
             },
             "veyl.list.sort_str" => match args.first() {
                 Some(StateValue::List(xs)) => {
@@ -1757,13 +1881,23 @@ impl<'a> Solver<'a> {
                     for x in xs {
                         match x {
                             StateValue::String(s) => strs.push(s.clone()),
-                            _ => return Err(vec![Diagnostic::error("veyl.list.sort_str expects List<String>", span)]),
+                            _ => {
+                                return Err(vec![Diagnostic::error(
+                                    "veyl.list.sort_str expects List<String>",
+                                    span,
+                                )])
+                            }
                         }
                     }
                     strs.sort();
-                    Ok(StateValue::List(strs.into_iter().map(StateValue::String).collect()))
+                    Ok(StateValue::List(
+                        strs.into_iter().map(StateValue::String).collect(),
+                    ))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.list.sort_str expects List<String>", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.list.sort_str expects List<String>",
+                    span,
+                )]),
             },
             "veyl.list.dedup_int" => match args.first() {
                 Some(StateValue::List(xs)) => {
@@ -1771,20 +1905,33 @@ impl<'a> Solver<'a> {
                     for x in xs {
                         match x {
                             StateValue::Int(i) => ints.push(*i),
-                            _ => return Err(vec![Diagnostic::error("veyl.list.dedup_int expects List<Int>", span)]),
+                            _ => {
+                                return Err(vec![Diagnostic::error(
+                                    "veyl.list.dedup_int expects List<Int>",
+                                    span,
+                                )])
+                            }
                         }
                     }
                     ints.sort();
                     ints.dedup();
-                    Ok(StateValue::List(ints.into_iter().map(StateValue::Int).collect()))
+                    Ok(StateValue::List(
+                        ints.into_iter().map(StateValue::Int).collect(),
+                    ))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.list.dedup_int expects List<Int>", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.list.dedup_int expects List<Int>",
+                    span,
+                )]),
             },
             "veyl.list.contains" => match (args.first(), args.get(1)) {
                 (Some(StateValue::List(xs)), Some(item)) => {
                     Ok(StateValue::Bool(xs.iter().any(|x| x == item)))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.list.contains expects (List, item)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.list.contains expects (List, item)",
+                    span,
+                )]),
             },
             "veyl.map.new" => Ok(StateValue::Map(BTreeMap::new())),
             "veyl.map.insert" => match (args.first(), args.get(1), args.get(2)) {
@@ -1793,7 +1940,10 @@ impl<'a> Solver<'a> {
                     next.insert(k.clone(), v.clone());
                     Ok(StateValue::Map(next))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.map.insert expects (Map, String, val)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.map.insert expects (Map, String, val)",
+                    span,
+                )]),
             },
             "veyl.map.remove" => match (args.first(), args.get(1)) {
                 (Some(StateValue::Map(m)), Some(StateValue::String(k))) => {
@@ -1801,30 +1951,37 @@ impl<'a> Solver<'a> {
                     next.remove(k);
                     Ok(StateValue::Map(next))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.map.remove expects (Map, String)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.map.remove expects (Map, String)",
+                    span,
+                )]),
             },
             "veyl.map.get" => match (args.first(), args.get(1)) {
                 (Some(StateValue::Map(m)), Some(StateValue::String(k))) => {
                     Ok(m.get(k).cloned().map(opt_some).unwrap_or_else(opt_none))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.map.get expects (Map, String)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.map.get expects (Map, String)",
+                    span,
+                )]),
             },
             "veyl.map.contains_key" => match (args.first(), args.get(1)) {
                 (Some(StateValue::Map(m)), Some(StateValue::String(k))) => {
                     Ok(StateValue::Bool(m.contains_key(k)))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.map.contains_key expects (Map, String)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.map.contains_key expects (Map, String)",
+                    span,
+                )]),
             },
             "veyl.map.keys" => match args.first() {
-                Some(StateValue::Map(m)) => {
-                    Ok(StateValue::List(m.keys().cloned().map(StateValue::String).collect()))
-                }
+                Some(StateValue::Map(m)) => Ok(StateValue::List(
+                    m.keys().cloned().map(StateValue::String).collect(),
+                )),
                 _ => Err(vec![Diagnostic::error("veyl.map.keys expects Map", span)]),
             },
             "veyl.map.values" => match args.first() {
-                Some(StateValue::Map(m)) => {
-                    Ok(StateValue::List(m.values().cloned().collect()))
-                }
+                Some(StateValue::Map(m)) => Ok(StateValue::List(m.values().cloned().collect())),
                 _ => Err(vec![Diagnostic::error("veyl.map.values expects Map", span)]),
             },
             "veyl.map.len" => match args.first() {
@@ -1833,38 +1990,58 @@ impl<'a> Solver<'a> {
             },
             "veyl.str.len_bytes" => match args.first() {
                 Some(StateValue::String(s)) => Ok(StateValue::Int(s.len() as i64)),
-                _ => Err(vec![Diagnostic::error("veyl.str.len_bytes expects String", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.str.len_bytes expects String",
+                    span,
+                )]),
             },
             "veyl.str.chars_count" => match args.first() {
                 Some(StateValue::String(s)) => Ok(StateValue::Int(s.chars().count() as i64)),
-                _ => Err(vec![Diagnostic::error("veyl.str.chars_count expects String", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.str.chars_count expects String",
+                    span,
+                )]),
             },
             "veyl.str.contains" => match (args.first(), args.get(1)) {
                 (Some(StateValue::String(s)), Some(StateValue::String(pat))) => {
                     Ok(StateValue::Bool(s.contains(pat.as_str())))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.str.contains expects (String, String)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.str.contains expects (String, String)",
+                    span,
+                )]),
             },
             "veyl.str.starts_with" => match (args.first(), args.get(1)) {
                 (Some(StateValue::String(s)), Some(StateValue::String(pat))) => {
                     Ok(StateValue::Bool(s.starts_with(pat.as_str())))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.str.starts_with expects (String, String)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.str.starts_with expects (String, String)",
+                    span,
+                )]),
             },
             "veyl.str.ends_with" => match (args.first(), args.get(1)) {
                 (Some(StateValue::String(s)), Some(StateValue::String(pat))) => {
                     Ok(StateValue::Bool(s.ends_with(pat.as_str())))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.str.ends_with expects (String, String)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.str.ends_with expects (String, String)",
+                    span,
+                )]),
             },
             "veyl.str.trim" => match args.first() {
                 Some(StateValue::String(s)) => Ok(StateValue::String(s.trim().to_string())),
-                _ => Err(vec![Diagnostic::error("veyl.str.trim expects String", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.str.trim expects String",
+                    span,
+                )]),
             },
             "veyl.str.split" => match (args.first(), args.get(1)) {
                 (Some(StateValue::String(s)), Some(StateValue::String(sep))) => {
                     let parts = if sep.is_empty() {
-                        s.chars().map(|c| StateValue::String(c.to_string())).collect()
+                        s.chars()
+                            .map(|c| StateValue::String(c.to_string()))
+                            .collect()
                     } else {
                         s.split(sep.as_str())
                             .map(|p| StateValue::String(p.to_string()))
@@ -1872,7 +2049,10 @@ impl<'a> Solver<'a> {
                     };
                     Ok(StateValue::List(parts))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.str.split expects (String, String)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.str.split expects (String, String)",
+                    span,
+                )]),
             },
             "veyl.str.join" => match (args.first(), args.get(1)) {
                 (Some(StateValue::List(xs)), Some(StateValue::String(sep))) => {
@@ -1880,12 +2060,20 @@ impl<'a> Solver<'a> {
                     for x in xs {
                         match x {
                             StateValue::String(s) => parts.push(s.as_str()),
-                            _ => return Err(vec![Diagnostic::error("veyl.str.join expects List<String>", span)]),
+                            _ => {
+                                return Err(vec![Diagnostic::error(
+                                    "veyl.str.join expects List<String>",
+                                    span,
+                                )])
+                            }
                         }
                     }
                     Ok(StateValue::String(parts.join(sep.as_str())))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.str.join expects (List<String>, String)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.str.join expects (List<String>, String)",
+                    span,
+                )]),
             },
             "veyl.str.replace" => match (args.first(), args.get(1), args.get(2)) {
                 (
@@ -1893,10 +2081,17 @@ impl<'a> Solver<'a> {
                     Some(StateValue::String(from)),
                     Some(StateValue::String(to)),
                 ) => Ok(StateValue::String(s.replace(from.as_str(), to.as_str()))),
-                _ => Err(vec![Diagnostic::error("veyl.str.replace expects (String, String, String)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.str.replace expects (String, String, String)",
+                    span,
+                )]),
             },
             "veyl.str.slice_chars" => match (args.first(), args.get(1), args.get(2)) {
-                (Some(StateValue::String(s)), Some(StateValue::Int(start)), Some(StateValue::Int(end))) => {
+                (
+                    Some(StateValue::String(s)),
+                    Some(StateValue::Int(start)),
+                    Some(StateValue::Int(end)),
+                ) => {
                     let chars: Vec<char> = s.chars().collect();
                     let len = chars.len();
                     let lo = (*start).max(0) as usize;
@@ -1906,45 +2101,70 @@ impl<'a> Solver<'a> {
                     let out: String = chars[lo..hi].iter().collect();
                     Ok(StateValue::String(out))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.str.slice_chars expects (String, Int, Int)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.str.slice_chars expects (String, Int, Int)",
+                    span,
+                )]),
             },
             "veyl.str.to_upper" => match args.first() {
                 Some(StateValue::String(s)) => Ok(StateValue::String(s.to_uppercase())),
-                _ => Err(vec![Diagnostic::error("veyl.str.to_upper expects String", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.str.to_upper expects String",
+                    span,
+                )]),
             },
             "veyl.str.to_lower" => match args.first() {
                 Some(StateValue::String(s)) => Ok(StateValue::String(s.to_lowercase())),
-                _ => Err(vec![Diagnostic::error("veyl.str.to_lower expects String", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.str.to_lower expects String",
+                    span,
+                )]),
             },
             "veyl.str.repeat" => match (args.first(), args.get(1)) {
                 (Some(StateValue::String(s)), Some(StateValue::Int(n))) => {
                     let count = (*n).clamp(0, 100_000) as usize;
                     Ok(StateValue::String(s.repeat(count)))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.str.repeat expects (String, Int)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.str.repeat expects (String, Int)",
+                    span,
+                )]),
             },
             "veyl.str.parse_int" => match args.first() {
                 Some(StateValue::String(s)) => match s.trim().parse::<i64>() {
                     Ok(v) => Ok(res_ok(StateValue::Int(v))),
                     Err(_) => Ok(res_err("invalid integer")),
                 },
-                _ => Err(vec![Diagnostic::error("veyl.str.parse_int expects String", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.str.parse_int expects String",
+                    span,
+                )]),
             },
             "veyl.str.parse_float" => match args.first() {
                 Some(StateValue::String(s)) => match s.trim().parse::<f64>() {
                     Ok(v) if v.is_finite() => Ok(res_ok(StateValue::Float(v))),
                     _ => Ok(res_err("invalid or non-finite float")),
                 },
-                _ => Err(vec![Diagnostic::error("veyl.str.parse_float expects String", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.str.parse_float expects String",
+                    span,
+                )]),
             },
             "veyl.str.is_ascii_digits" => match args.first() {
-                Some(StateValue::String(s)) => {
-                    Ok(StateValue::Bool(!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())))
-                }
-                _ => Err(vec![Diagnostic::error("veyl.str.is_ascii_digits expects String", span)]),
+                Some(StateValue::String(s)) => Ok(StateValue::Bool(
+                    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()),
+                )),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.str.is_ascii_digits expects String",
+                    span,
+                )]),
             },
             "veyl.fmt.pad_left" => match (args.first(), args.get(1), args.get(2)) {
-                (Some(StateValue::String(s)), Some(StateValue::Int(w)), Some(StateValue::String(fill))) => {
+                (
+                    Some(StateValue::String(s)),
+                    Some(StateValue::Int(w)),
+                    Some(StateValue::String(fill)),
+                ) => {
                     let width = (*w).max(0) as usize;
                     let char_len = s.chars().count();
                     if char_len >= width {
@@ -1959,10 +2179,17 @@ impl<'a> Solver<'a> {
                         Ok(StateValue::String(out))
                     }
                 }
-                _ => Err(vec![Diagnostic::error("veyl.fmt.pad_left expects (String, Int, String)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.fmt.pad_left expects (String, Int, String)",
+                    span,
+                )]),
             },
             "veyl.fmt.pad_right" => match (args.first(), args.get(1), args.get(2)) {
-                (Some(StateValue::String(s)), Some(StateValue::Int(w)), Some(StateValue::String(fill))) => {
+                (
+                    Some(StateValue::String(s)),
+                    Some(StateValue::Int(w)),
+                    Some(StateValue::String(fill)),
+                ) => {
                     let width = (*w).max(0) as usize;
                     let char_len = s.chars().count();
                     if char_len >= width {
@@ -1976,7 +2203,10 @@ impl<'a> Solver<'a> {
                         Ok(StateValue::String(out))
                     }
                 }
-                _ => Err(vec![Diagnostic::error("veyl.fmt.pad_right expects (String, Int, String)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.fmt.pad_right expects (String, Int, String)",
+                    span,
+                )]),
             },
             "veyl.fmt.int_to_hex" => match args.first() {
                 Some(StateValue::Int(n)) => {
@@ -1986,14 +2216,23 @@ impl<'a> Solver<'a> {
                         Ok(StateValue::String(format!("0x{:x}", *n)))
                     }
                 }
-                _ => Err(vec![Diagnostic::error("veyl.fmt.int_to_hex expects Int", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.fmt.int_to_hex expects Int",
+                    span,
+                )]),
             },
             "veyl.hash.blake3" => match args.first() {
                 Some(StateValue::String(s)) => {
                     let h = blake3::hash(s.as_bytes());
-                    Ok(StateValue::String(format!("0x{}", hex::encode(h.as_bytes()))))
+                    Ok(StateValue::String(format!(
+                        "0x{}",
+                        hex::encode(h.as_bytes())
+                    )))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.hash.blake3 expects String", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.hash.blake3 expects String",
+                    span,
+                )]),
             },
             "veyl.hash.blake3_short" => match args.first() {
                 Some(StateValue::String(s)) => {
@@ -2005,18 +2244,26 @@ impl<'a> Solver<'a> {
                         hex::encode(&b[30..])
                     )))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.hash.blake3_short expects String", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.hash.blake3_short expects String",
+                    span,
+                )]),
             },
             "veyl.hash.hash_state" => match args.first() {
                 Some(v) => {
                     let h = veyl_runtime::hash::hash_state_value(v);
                     Ok(StateValue::String(format!("0x{}", hex::encode(h))))
                 }
-                None => Err(vec![Diagnostic::error("veyl.hash.hash_state expects 1 argument", span)]),
+                None => Err(vec![Diagnostic::error(
+                    "veyl.hash.hash_state expects 1 argument",
+                    span,
+                )]),
             },
             "veyl.hash.canonical_float_bits" => {
                 let f = expect_f(0)?;
-                Ok(StateValue::Int(veyl_runtime::hash::canonical_f64_bits(f) as i64))
+                Ok(StateValue::Int(
+                    veyl_runtime::hash::canonical_f64_bits(f) as i64
+                ))
             }
             "veyl.hash.hash_pair" => match (args.first(), args.get(1)) {
                 (Some(StateValue::String(a)), Some(StateValue::String(b))) => {
@@ -2027,9 +2274,15 @@ impl<'a> Solver<'a> {
                     hasher.update(&(b.len() as u64).to_le_bytes());
                     hasher.update(b.as_bytes());
                     let h = hasher.finalize();
-                    Ok(StateValue::String(format!("0x{}", hex::encode(h.as_bytes()))))
+                    Ok(StateValue::String(format!(
+                        "0x{}",
+                        hex::encode(h.as_bytes())
+                    )))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.hash.hash_pair expects (String, String)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.hash.hash_pair expects (String, String)",
+                    span,
+                )]),
             },
             "veyl.rand.splitmix64_next" => {
                 let st = expect_i(0)? as u64;
@@ -2051,7 +2304,10 @@ impl<'a> Solver<'a> {
                     },
                     Err(e) => Ok(res_err(&format!("invalid JSON: {}", e))),
                 },
-                _ => Err(vec![Diagnostic::error("veyl.json.parse expects String", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.json.parse expects String",
+                    span,
+                )]),
             },
             "veyl.json.stringify" => match args.first() {
                 Some(v) => match veyll_to_serde_json(v) {
@@ -2060,7 +2316,10 @@ impl<'a> Solver<'a> {
                     )),
                     Err(e) => Err(vec![Diagnostic::error(e, span)]),
                 },
-                None => Err(vec![Diagnostic::error("veyl.json.stringify expects JsonValue", span)]),
+                None => Err(vec![Diagnostic::error(
+                    "veyl.json.stringify expects JsonValue",
+                    span,
+                )]),
             },
             "veyl.json.stringify_pretty" => match args.first() {
                 Some(v) => match veyll_to_serde_json(v) {
@@ -2069,22 +2328,34 @@ impl<'a> Solver<'a> {
                     )),
                     Err(e) => Err(vec![Diagnostic::error(e, span)]),
                 },
-                None => Err(vec![Diagnostic::error("veyl.json.stringify_pretty expects JsonValue", span)]),
+                None => Err(vec![Diagnostic::error(
+                    "veyl.json.stringify_pretty expects JsonValue",
+                    span,
+                )]),
             },
             "veyl.crypto.sha256" => match args.first() {
                 Some(StateValue::String(s)) => {
                     let digest = sha256_bytes(s.as_bytes());
                     Ok(StateValue::String(format!("0x{}", hex::encode(digest))))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.crypto.sha256 expects String", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.crypto.sha256 expects String",
+                    span,
+                )]),
             },
             "veyl.crypto.blake3_keyed" => match (args.first(), args.get(1)) {
                 (Some(StateValue::String(key)), Some(StateValue::String(msg))) => {
                     let key_hash = blake3::hash(key.as_bytes());
                     let mac = blake3::keyed_hash(key_hash.as_bytes(), msg.as_bytes());
-                    Ok(StateValue::String(format!("0x{}", hex::encode(mac.as_bytes()))))
+                    Ok(StateValue::String(format!(
+                        "0x{}",
+                        hex::encode(mac.as_bytes())
+                    )))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.crypto.blake3_keyed expects (String, String)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.crypto.blake3_keyed expects (String, String)",
+                    span,
+                )]),
             },
             "veyl.crypto.ct_eq" => match (args.first(), args.get(1)) {
                 (Some(StateValue::String(a)), Some(StateValue::String(b))) => {
@@ -2099,18 +2370,25 @@ impl<'a> Solver<'a> {
                     }
                     Ok(StateValue::Bool(diff == 0))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.crypto.ct_eq expects (String, String)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.crypto.ct_eq expects (String, String)",
+                    span,
+                )]),
             },
             "veyl.crypto.sign_keypair" => match args.first() {
                 Some(StateValue::String(seed)) => {
-                    let sk = blake3::keyed_hash(b"veyll-ed25519-sk-seed-v1--------", seed.as_bytes());
+                    let sk =
+                        blake3::keyed_hash(b"veyll-ed25519-sk-seed-v1--------", seed.as_bytes());
                     let pk = blake3::keyed_hash(b"veyll-ed25519-pk-derive-v1------", sk.as_bytes());
                     Ok(StateValue::Tuple(vec![
                         StateValue::String(format!("0x{}", hex::encode(pk.as_bytes()))),
                         StateValue::String(format!("0x{}", hex::encode(sk.as_bytes()))),
                     ]))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.crypto.sign_keypair expects String seed", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.crypto.sign_keypair expects String seed",
+                    span,
+                )]),
             },
             "veyl.crypto.sign" => match (args.first(), args.get(1)) {
                 (Some(StateValue::String(sk_hex)), Some(StateValue::String(msg))) => {
@@ -2118,9 +2396,15 @@ impl<'a> Solver<'a> {
                     let sk_bytes = hex::decode(raw).unwrap_or_else(|_| sk_hex.as_bytes().to_vec());
                     let pk = blake3::keyed_hash(b"veyll-ed25519-pk-derive-v1------", &sk_bytes);
                     let sig = blake3::keyed_hash(pk.as_bytes(), msg.as_bytes());
-                    Ok(StateValue::String(format!("0x{}", hex::encode(sig.as_bytes()))))
+                    Ok(StateValue::String(format!(
+                        "0x{}",
+                        hex::encode(sig.as_bytes())
+                    )))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.crypto.sign expects (String, String)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.crypto.sign expects (String, String)",
+                    span,
+                )]),
             },
             "veyl.crypto.verify" => match (args.first(), args.get(1), args.get(2)) {
                 (
@@ -2150,11 +2434,17 @@ impl<'a> Solver<'a> {
                     }
                     Ok(StateValue::Bool(diff == 0))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.crypto.verify expects (String, String, String)", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.crypto.verify expects (String, String, String)",
+                    span,
+                )]),
             },
             "veyl.enc.hex_encode" => match args.first() {
                 Some(StateValue::String(s)) => Ok(StateValue::String(hex::encode(s.as_bytes()))),
-                _ => Err(vec![Diagnostic::error("veyl.enc.hex_encode expects String", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.enc.hex_encode expects String",
+                    span,
+                )]),
             },
             "veyl.enc.hex_decode" => match args.first() {
                 Some(StateValue::String(s)) => {
@@ -2167,18 +2457,30 @@ impl<'a> Solver<'a> {
                         Err(e) => Ok(res_err(&format!("invalid hex: {}", e))),
                     }
                 }
-                _ => Err(vec![Diagnostic::error("veyl.enc.hex_decode expects String", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.enc.hex_decode expects String",
+                    span,
+                )]),
             },
             "veyl.enc.base64_encode" => match args.first() {
                 Some(StateValue::String(s)) => {
-                    const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+                    const B64: &[u8; 64] =
+                        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
                     let bytes = s.as_bytes();
-                    let mut out = String::with_capacity(((bytes.len() + 2) / 3) * 4);
+                    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
                     let mut i = 0;
                     while i < bytes.len() {
                         let b0 = bytes[i] as u32;
-                        let b1 = if i + 1 < bytes.len() { bytes[i + 1] as u32 } else { 0 };
-                        let b2 = if i + 2 < bytes.len() { bytes[i + 2] as u32 } else { 0 };
+                        let b1 = if i + 1 < bytes.len() {
+                            bytes[i + 1] as u32
+                        } else {
+                            0
+                        };
+                        let b2 = if i + 2 < bytes.len() {
+                            bytes[i + 2] as u32
+                        } else {
+                            0
+                        };
                         let n = (b0 << 16) | (b1 << 8) | b2;
                         out.push(B64[((n >> 18) & 0x3f) as usize] as char);
                         out.push(B64[((n >> 12) & 0x3f) as usize] as char);
@@ -2196,7 +2498,10 @@ impl<'a> Solver<'a> {
                     }
                     Ok(StateValue::String(out))
                 }
-                _ => Err(vec![Diagnostic::error("veyl.enc.base64_encode expects String", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.enc.base64_encode expects String",
+                    span,
+                )]),
             },
             "veyl.enc.base64_decode" => match args.first() {
                 Some(StateValue::String(s)) => {
@@ -2226,8 +2531,28 @@ impl<'a> Solver<'a> {
                             ok = false;
                             break;
                         };
-                        let v2 = if c2 == b'=' { 0 } else { match b64_val(c2) { Some(v) => v, None => { ok = false; break; } } };
-                        let v3 = if c3 == b'=' { 0 } else { match b64_val(c3) { Some(v) => v, None => { ok = false; break; } } };
+                        let v2 = if c2 == b'=' {
+                            0
+                        } else {
+                            match b64_val(c2) {
+                                Some(v) => v,
+                                None => {
+                                    ok = false;
+                                    break;
+                                }
+                            }
+                        };
+                        let v3 = if c3 == b'=' {
+                            0
+                        } else {
+                            match b64_val(c3) {
+                                Some(v) => v,
+                                None => {
+                                    ok = false;
+                                    break;
+                                }
+                            }
+                        };
                         let n = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
                         out.push(((n >> 16) & 0xff) as u8);
                         if c2 != b'=' {
@@ -2243,11 +2568,16 @@ impl<'a> Solver<'a> {
                     } else {
                         match String::from_utf8(out) {
                             Ok(decoded) => Ok(res_ok(StateValue::String(decoded))),
-                            Err(e) => Ok(res_err(&format!("invalid UTF-8 in base64 decode: {}", e))),
+                            Err(e) => {
+                                Ok(res_err(&format!("invalid UTF-8 in base64 decode: {}", e)))
+                            }
                         }
                     }
                 }
-                _ => Err(vec![Diagnostic::error("veyl.enc.base64_decode expects String", span)]),
+                _ => Err(vec![Diagnostic::error(
+                    "veyl.enc.base64_decode expects String",
+                    span,
+                )]),
             },
             _ => Err(vec![Diagnostic::error(
                 format!("Unknown intrinsic '{}'", name),
@@ -2278,18 +2608,30 @@ fn round_div_i128(num: i128, denom: i128, mode: i64) -> Option<i128> {
             if twice_r < d {
                 q
             } else if twice_r > d || q % 2 != 0 {
-                if n >= 0 { q + 1 } else { q - 1 }
+                if n >= 0 {
+                    q + 1
+                } else {
+                    q - 1
+                }
             } else {
                 q
             }
         }
         // 1 = Floor
         1 => {
-            if n < 0 { q - 1 } else { q }
+            if n < 0 {
+                q - 1
+            } else {
+                q
+            }
         }
         // 2 = Ceil
         2 => {
-            if n > 0 { q + 1 } else { q }
+            if n > 0 {
+                q + 1
+            } else {
+                q
+            }
         }
         // 3 = Trunc
         _ => q,
@@ -2299,18 +2641,20 @@ fn round_div_i128(num: i128, denom: i128, mode: i64) -> Option<i128> {
 
 fn sha256_bytes(data: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
     ];
     let mut h: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-        0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
     ];
     let mut msg = data.to_vec();
     let bit_len = (data.len() as u64).wrapping_mul(8);
@@ -2320,7 +2664,7 @@ fn sha256_bytes(data: &[u8]) -> [u8; 32] {
     }
     msg.extend_from_slice(&bit_len.to_be_bytes());
 
-    for chunk in msg.chunks_exact(64) {
+    for chunk in msg.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
@@ -2333,13 +2677,20 @@ fn sha256_bytes(data: &[u8]) -> [u8; 32] {
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
             let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
         }
         let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
         for i in 0..64 {
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let ch = (e & f) ^ ((!e) & g);
-            let temp1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let temp1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
             let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
             let maj = (a & b) ^ (a & c) ^ (b & c);
             let temp2 = s0.wrapping_add(maj);
@@ -2382,7 +2733,9 @@ fn serde_json_to_veyll(val: &serde_json::Value) -> Result<StateValue, String> {
             payload: vec![StateValue::Bool(*b)],
         }),
         serde_json::Value::Number(n) => {
-            let f = n.as_f64().ok_or_else(|| "non-representable JSON number".to_string())?;
+            let f = n
+                .as_f64()
+                .ok_or_else(|| "non-representable JSON number".to_string())?;
             if !f.is_finite() {
                 return Err("non-finite JSON number".to_string());
             }
@@ -2656,7 +3009,10 @@ branch step {
         let p1 = parse_file(FileId::new(0), mono_src);
         let h1 = lower_module(p1.module).unwrap();
         let rep1 = smt::verify_module(&h1, smt::SmtBackendKind::Builtin, false).unwrap();
-        assert!(matches!(rep1.proofs[0].status, smt::ProofStatus::Proved { .. }));
+        assert!(matches!(
+            rep1.proofs[0].status,
+            smt::ProofStatus::Proved { .. }
+        ));
         assert!(rep1.smt2_bundle.contains("(check-sat)"));
 
         // 2. Parameterized subtraction -> Conditional with exact guard + counterexample
@@ -2672,7 +3028,10 @@ branch settle(amount: Int) {
         let h2 = lower_module(p2.module).unwrap();
         let rep2 = smt::verify_module(&h2, smt::SmtBackendKind::Builtin, false).unwrap();
         match &rep2.proofs[0].status {
-            smt::ProofStatus::Conditional { guard, counterexample } => {
+            smt::ProofStatus::Conditional {
+                guard,
+                counterexample,
+            } => {
                 assert!(guard.contains("amount <= Balance(t)"));
                 assert!(!counterexample.is_empty());
             }
@@ -2687,7 +3046,10 @@ constraint NonNeg { forall t: Balance(t) >= 0 }
         let p3 = parse_file(FileId::new(0), bad_src);
         let h3 = lower_module(p3.module).unwrap();
         let rep3 = smt::verify_module(&h3, smt::SmtBackendKind::Builtin, false).unwrap();
-        assert!(matches!(rep3.proofs[0].status, smt::ProofStatus::Refuted { tick: 0, .. }));
+        assert!(matches!(
+            rep3.proofs[0].status,
+            smt::ProofStatus::Refuted { tick: 0, .. }
+        ));
 
         // 4. Incremental cache hit
         let mut cache = cache::SolverCache::default();
@@ -2809,11 +3171,8 @@ fn main() {
             .iter()
             .map(|pr| (pr.timeline_id.0, pr.violation_tick))
             .collect();
-        let seq_conv: Vec<(u64, u64)> = seq
-            .converged
-            .iter()
-            .map(|c| (c.from.0, c.into.0))
-            .collect();
+        let seq_conv: Vec<(u64, u64)> =
+            seq.converged.iter().map(|c| (c.from.0, c.into.0)).collect();
 
         for threads in [1usize, 2, 4, 8] {
             let par = solve_module_parallel(&h, threads).unwrap();
@@ -2831,16 +3190,29 @@ fn main() {
                 .iter()
                 .map(|pr| (pr.timeline_id.0, pr.violation_tick))
                 .collect();
-            let par_conv: Vec<(u64, u64)> = par
-                .converged
-                .iter()
-                .map(|c| (c.from.0, c.into.0))
-                .collect();
+            let par_conv: Vec<(u64, u64)> =
+                par.converged.iter().map(|c| (c.from.0, c.into.0)).collect();
 
-            assert_eq!(seq_ids, par_ids, "timeline IDs differed at threads={}", threads);
-            assert_eq!(seq_hashes, par_hashes, "hashes differed at threads={}", threads);
-            assert_eq!(seq_pruned, par_pruned, "pruned differed at threads={}", threads);
-            assert_eq!(seq_conv, par_conv, "converged differed at threads={}", threads);
+            assert_eq!(
+                seq_ids, par_ids,
+                "timeline IDs differed at threads={}",
+                threads
+            );
+            assert_eq!(
+                seq_hashes, par_hashes,
+                "hashes differed at threads={}",
+                threads
+            );
+            assert_eq!(
+                seq_pruned, par_pruned,
+                "pruned differed at threads={}",
+                threads
+            );
+            assert_eq!(
+                seq_conv, par_conv,
+                "converged differed at threads={}",
+                threads
+            );
         }
     }
 
@@ -3006,7 +3378,10 @@ branch deposit(x: Int) {
 
         let cegar_res = cegar::verify_module_cegar(&h, 8);
         assert_eq!(cegar_res.len(), 1);
-        assert!(matches!(cegar_res[0].status, cegar::CegarStatus::Proved { .. }));
+        assert!(matches!(
+            cegar_res[0].status,
+            cegar::CegarStatus::Proved { .. }
+        ));
     }
 
     #[test]

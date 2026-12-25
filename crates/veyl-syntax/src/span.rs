@@ -1,10 +1,12 @@
 //! Span and source location utilities.
 
-use std::ops::Range;
 use serde::{Deserialize, Serialize};
+use std::ops::Range;
 
 /// A byte offset in a source file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
 pub struct ByteIndex(pub usize);
 
 impl ByteIndex {
@@ -53,19 +55,37 @@ pub struct Span {
 
 impl Span {
     pub fn new(start: ByteIndex, end: ByteIndex, start_loc: Location, end_loc: Location) -> Self {
-        Self { start, end, start_loc, end_loc }
+        Self {
+            start,
+            end,
+            start_loc,
+            end_loc,
+        }
     }
 
     pub fn single(pos: ByteIndex, loc: Location) -> Self {
-        Self { start: pos, end: pos, start_loc: loc, end_loc: loc }
+        Self {
+            start: pos,
+            end: pos,
+            start_loc: loc,
+            end_loc: loc,
+        }
     }
 
     pub fn merge(self, other: Span) -> Span {
         Span {
             start: self.start.min(other.start),
             end: self.end.max(other.end),
-            start_loc: if self.start <= other.start { self.start_loc } else { other.start_loc },
-            end_loc: if self.end >= other.end { self.end_loc } else { other.end_loc },
+            start_loc: if self.start <= other.start {
+                self.start_loc
+            } else {
+                other.start_loc
+            },
+            end_loc: if self.end >= other.end {
+                self.end_loc
+            } else {
+                other.end_loc
+            },
         }
     }
 
@@ -95,7 +115,12 @@ impl SourceFile {
                 line_starts.push(ByteIndex(i + 1));
             }
         }
-        Self { id, name, source, line_starts }
+        Self {
+            id,
+            name,
+            source,
+            line_starts,
+        }
     }
 
     pub fn location(&self, index: ByteIndex) -> Location {
