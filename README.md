@@ -1,6 +1,6 @@
 <div align="center">
 
-<img alt="Veyll — Beyond linear execution." src="assets/motion-identity/veyll-animated-logo.gif" width="720">
+<img alt="Veyll — Beyond linear execution." src="./assets/readme/veyll-animated-banner-dark.gif" width="100%">
 
 **Beyond linear execution.**
 
@@ -206,12 +206,10 @@ veyll/
 
 Dual-licensed under **MIT** OR **Apache-2.0**.
 
-<div align="center">
+<p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/logo-horizontal-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/readme/logo-horizontal-light.svg">
-    <img alt="Veyll" src="assets/readme/logo-horizontal-dark.svg" width="220">
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/footer-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/readme/footer-light.svg" />
+    <img alt="Veyll — Beyond linear execution." src="./assets/readme/footer-dark.svg" width="100%" />
   </picture>
-  <br><br>
-  <img alt="Veyll symbol" src="assets/motion-identity/veyll-animated-logo-symbol-dark.gif" width="48">
-</div>
+</p>

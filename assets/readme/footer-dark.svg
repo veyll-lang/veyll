@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 120" width="1280" height="120" fill="none" role="img" aria-label="Veyll — Beyond linear execution.">
+  <style>
+    @keyframes traceFlow {
+      0% { stroke-dashoffset: 640; }
+      100% { stroke-dashoffset: 0; }
+    }
+    @keyframes planePulse {
+      0%, 100% { opacity: 0.35; }
+      50% { opacity: 1; }
+    }
+    @keyframes nodeBeat {
+      0%, 100% { transform: scale(1); opacity: 0.85; }
+      50% { transform: scale(1.25); opacity: 1; }
+    }
+    .flow-a {
+      stroke-dasharray: 90 550;
+      animation: traceFlow 4.2s linear infinite;
+    }
+    .flow-b {
+      stroke-dasharray: 70 570;
+      animation: traceFlow 4.2s linear infinite;
+      animation-delay: -2.1s;
+    }
+    .plane {
+      animation: planePulse 3.6s ease-in-out infinite;
+    }
+    .node {
+      transform-origin: 640px 38px;
+      animation: nodeBeat 2.8s ease-in-out infinite;
+    }
+  </style>
+
+  <!-- Ground -->
+  <rect width="1280" height="120" fill="#0A0C10"/>
+
+  <!-- Top hairline & temporal base tracks -->
+  <line x1="0" y1="1" x2="1280" y2="1" stroke="#232A3B" stroke-width="1"/>
+  <path d="M0 38 L520 38 L576 22 L704 22 L760 38 L1280 38" stroke="#232A3B" stroke-width="1.25"/>
+  <path d="M520 38 L576 54 L704 54 L760 38" stroke="#232A3B" stroke-width="1.25"/>
+
+  <!-- Animated deterministic pulses -->
+  <path class="flow-a" d="M0 38 L520 38 L576 22 L704 22 L760 38 L1280 38" stroke="#5B6BF8" stroke-width="2" stroke-linecap="round"/>
+  <path class="flow-b" d="M0 38 L520 38 L576 54 L704 54 L760 38 L1280 38" stroke="#2CC7D0" stroke-width="1.75" stroke-linecap="round"/>
+
+  <!-- Center constraint plane marker -->
+  <line class="plane" x1="640" y1="10" x2="640" y2="66" stroke="#E5A93C" stroke-width="1.25" stroke-dasharray="3 3"/>
+
+  <!-- Verified convergence node -->
+  <rect class="node" x="635" y="33" width="10" height="10" fill="#34D399"/>
+
+  <!-- Left micro glyph + wordmark -->
+  <g transform="translate(48, 72) scale(0.42)">
+    <path d="M8 12H16L32 44L36 36H44L36 52H28L8 12Z" fill="#F1F3F7"/>
+    <path d="M39 30L48 12H56L47 30H39Z" fill="#5B6BF8"/>
+    <path d="M28 26L35 12H43L36 26H28Z" fill="#F1F3F7"/>
+  </g>
+  <text x="82" y="91" fill="#F1F3F7" font-family="'Space Grotesk', sans-serif" font-size="18" font-weight="500" letter-spacing="-0.02em">Veyll</text>
+  <text x="134" y="90" fill="#5E667A" font-family="'JetBrains Mono', monospace" font-size="11">· Beyond linear execution.</text>
+
+  <!-- Right metadata -->
+  <text x="1232" y="90" text-anchor="end" fill="#5E667A" font-family="'JetBrains Mono', monospace" font-size="11">veyll-lang/veyll · MIT / Apache-2.0 · v0.1.0</text>
+</svg>
