@@ -1,0 +1,154 @@
+#![no_prelude]
+/// Veyll `std::temporal` — Discrete-time temporal logic and trajectory invariant combinators.
+
+/// Return `true` if `pred(state)` holds at every tick in `trace` (`□ pred`).
+pub fn always<T>(trace: List<T>, pred: Fn) : Bool {
+  let ok = true
+  let n = trace.len()
+  for i in 0..n {
+    if !pred(trace[i]) {
+      let ok = false
+    }
+  }
+  return ok
+}
+
+/// Return `true` if `pred(state)` holds at least once in `trace` (`◇ pred`).
+pub fn eventually<T>(trace: List<T>, pred: Fn) : Bool {
+  let found = false
+  let n = trace.len()
+  for i in 0..n {
+    if pred(trace[i]) {
+      let found = true
+    }
+  }
+  return found
+}
+
+/// Strong Until (`p U q`): `q` holds at some tick `k` and `p` holds for all `0 <= j < k`.
+pub fn until<T>(trace: List<T>, p: Fn, q: Fn) : Bool {
+  let n = trace.len()
+  let satisfied = false
+  let p_prefix = true
+  for i in 0..n {
+    if !satisfied {
+      if q(trace[i]) && p_prefix {
+        let satisfied = true
+      } else {
+        if !p(trace[i]) {
+          let p_prefix = false
+        }
+      }
+    }
+  }
+  return satisfied
+}
+
+/// Since (`p S q`): `q` held at some tick `k` and `p` holds for all `k < j < n`.
+pub fn since<T>(trace: List<T>, p: Fn, q: Fn) : Bool {
+  let n = trace.len()
+  let active = false
+  for i in 0..n {
+    let elem = trace[i]
+    if q(elem) {
+      let active = true
+    } else {
+      if active && !p(elem) {
+        let active = false
+      }
+    }
+  }
+  return active
+}
+
+/// Return `true` if `trace[tick] != trace[tick - 1]` (returns `false` for `tick <= 0` or out of bounds).
+pub fn changed_at<T>(trace: List<T>, tick: Int) : Bool {
+  let n = trace.len()
+  if tick <= 0 || tick >= n {
+    return false
+  } else {
+    return trace[tick] != trace[tick - 1]
+  }
+}
+
+/// Return `true` if the last `k` ticks of `trace` all hold the same value (`k >= 1`).
+pub fn stable_for<T>(trace: List<T>, k: Int) : Bool {
+  let n = trace.len()
+  if k <= 0 || n < k {
+    return false
+  } else {
+    let start = n - k
+    let target = trace[start]
+    let ok = true
+    for i in start..n {
+      if trace[i] != target {
+        let ok = false
+      }
+    }
+    return ok
+  }
+}
+
+/// Return `true` if `trace` is monotonically non-decreasing (`trace[i] <= trace[i + 1]`).
+pub fn monotonic_inc(trace: List<Int>) : Bool {
+  let n = trace.len()
+  if n <= 1 {
+    return true
+  } else {
+    let ok = true
+    for i in 1..n {
+      if trace[i] < trace[i - 1] {
+        let ok = false
+      }
+    }
+    return ok
+  }
+}
+
+/// Return `true` if `trace` is monotonically non-increasing (`trace[i] >= trace[i + 1]`).
+pub fn monotonic_dec(trace: List<Int>) : Bool {
+  let n = trace.len()
+  if n <= 1 {
+    return true
+  } else {
+    let ok = true
+    for i in 1..n {
+      if trace[i] > trace[i - 1] {
+        let ok = false
+      }
+    }
+    return ok
+  }
+}
+
+/// Return `true` if `a[t] + b[t] == expected` at every aligned tick `t`.
+pub fn conserved_sum(a: List<Int>, b: List<Int>, expected: Int) : Bool {
+  if a.len() != b.len() {
+    return false
+  } else {
+    let ok = true
+    let n = a.len()
+    for i in 0..n {
+      if a[i] + b[i] != expected {
+        let ok = false
+      }
+    }
+    return ok
+  }
+}
+
+/// Return `true` if consecutive steps satisfy `abs(trace[i] - trace[i - 1]) <= max_step`.
+pub fn bounded_delta(trace: List<Int>, max_step: Int) : Bool {
+  let n = trace.len()
+  if n <= 1 {
+    return true
+  } else {
+    let ok = true
+    for i in 1..n {
+      if abs(trace[i] - trace[i - 1]) > max_step {
+        let ok = false
+      }
+    }
+    return ok
+  }
+}

@@ -1,0 +1,38 @@
+/// Verification suite for `std::temporal` (`v0.5.23`)
+
+use std::temporal
+
+test temporal_modal_operators {
+  let trace = [10, 20, 30, 0]
+  assert always(trace, |x| x >= 0)
+  assert !always(trace, |x| x > 0)
+  assert eventually(trace, |x| x == 30)
+  assert !eventually(trace, |x| x == 99)
+
+  // Until: x > 0 holds until x == 0
+  assert until(trace, |x| x > 0, |x| x == 0)
+  assert !until([10, -1, 0], |x| x > 0, |x| x == 0)
+
+  // Since: x == 20 happened and x >= 20 held since then
+  assert since([10, 20, 25, 30], |x| x >= 20, |x| x == 20)
+  assert !since([10, 20, 15, 30], |x| x >= 20, |x| x == 20)
+}
+
+test temporal_trajectory_invariants {
+  let inc = [1, 2, 2, 5, 5, 5]
+  assert changed_at(inc, 1)
+  assert !changed_at(inc, 2)
+  assert stable_for(inc, 3)
+  assert !stable_for(inc, 4)
+
+  assert monotonic_inc(inc)
+  assert !monotonic_inc([1, 3, 2])
+  assert monotonic_dec([9, 5, 5, 1])
+  assert !monotonic_dec([9, 5, 7])
+
+  assert conserved_sum([100, 60, 40], [0, 40, 60], 100)
+  assert !conserved_sum([100, 60], [0, 30], 100)
+
+  assert bounded_delta([10, 12, 9, 11], 3)
+  assert !bounded_delta([10, 15, 16], 3)
+}

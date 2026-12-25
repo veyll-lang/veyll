@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.23] — 2026-12-23
+
+Temporal logic and trajectory invariant combinators in `std::temporal`.
+
+### Added
+- **`std::temporal` (`std/temporal.vyl`):**
+  - Added `always`, `eventually`, `until`, `since`, `changed_at`, `stable_for`, `monotonic_inc`, `monotonic_dec`, `conserved_sum`, and `bounded_delta`.
+- **Tests (`std/tests/temporal.vyltest`):**
+  - Added verification suite covering modal operators and trajectory invariant checks.
+
+---
+
 ## [0.5.22] — 2026-12-23
 
 Logical clocks, durations, time ranges, and sliding windows in `std::time`.
