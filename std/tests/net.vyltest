@@ -45,3 +45,21 @@ test net_fault_partition_and_heal {
   assert net_delivered_count(n5) == 1
   assert n5.delivered[0].payload == "recovered"
 }
+
+test net_simulated_sockets {
+  let s_client = sock_connect(sock_bind("client:1"), "server:1")
+  let s_server = sock_bind("server:1")
+
+  let n0 = net_new()
+  let n1 = sock_send(s_client, n0, "hello-server", 2)
+  let n2 = sock_deliver(n1, 2)
+
+  let inbox = sock_recv(s_server, n2)
+  assert inbox.len() == 1
+  assert inbox[0].src == "client:1"
+  assert inbox[0].payload == "hello-server"
+
+  let s_closed = sock_close(s_client)
+  let n3 = sock_send(s_closed, n2, "after-close", 3)
+  assert net_in_flight_count(n3) == 0
+}

@@ -7,11 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased] — `0.7.0`
+## [Unreleased] — `0.8.0`
 
 ### Planned
-- Deterministic multi-core timeline exploration, Cranelift/LLVM native AOT backend, incremental query engine
-- Default libraries: `std::testing`, `std::physics`, `std::net`
+- CEGAR & richer SMT theories (arrays, bitvectors, algebraic data types, NRA), function contracts (`requires`/`ensures`/`modifies`)
+- Default libraries: `std::testing` temporal fuzzing, `std::decimal` & `std::physics` expansions
+
+---
+
+## [0.7.0] — 2026-12-25
+
+Deterministic multi-core parallel solver, pure-Rust native AOT backend, incremental query engine, and `std::crypto` / `std::net` completions.
+
+### Added
+- **Deterministic Multi-Core Parallel Solver (`veyl-solver::parallel`, `veyl check -j`, `veyl run -j`, `veyl bench -j`):**
+  - Scoped `AtomicUsize` work-stealing parallel exploration across `branch` forking, `assert`/`assume`, and `exists` checks with pre-allocated `TimelineId`s and canonical merge ordering.
+  - Bit-for-bit identical `TimelineId`s, `PrunedBranch`es, `ConvergedBranch`es, and BLAKE3 state hashes across `1..N` threads.
+- **Pure-Rust Native AOT Backend (`veyl-codegen::aot`, `veyl build --target aot`):**
+  - Direct `x86_64` and `aarch64` machine-code emission without an external C compiler, supporting Windows PE32+ (`.exe`), Linux ELF64, and relocatable ELF64 `.o` object files (`--arch`, `--format`).
+- **Incremental Query Engine (`veyl-query`, `veyl cache stats|clean`):**
+  - `BTreeMap`-backed AST/HIR/MIR memoization with span-normalized `canonical_ast_hash` early-cutoff on comment/whitespace edits and `.veyll-cache/query-db.json` persistence.
+- **`std::crypto` & `std::net` Completions:**
+  - Deterministic asymmetric signing (`KeyPair`, `ed25519_keypair_from_seed`, `ed25519_sign`, `ed25519_verify`) in `std::crypto` and simulated sockets (`SimSocket`, `sock_bind`, `sock_connect`, `sock_send`, `sock_deliver`, `sock_recv`, `sock_close`) in `std::net`.
+- **Example & Integration Coverage:**
+  - Added `examples/parallel_consensus.vyl` and `test_v07_parallel_solver_aot_query_engine_and_std`.
 
 ---
 

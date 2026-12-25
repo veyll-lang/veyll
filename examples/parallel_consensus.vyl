@@ -1,0 +1,39 @@
+/// Parallel consensus simulation combining multi-branch exploration, `std::crypto` signatures, and `std::net` sockets.
+
+use std::crypto
+use std::net
+
+state QuorumVotes(t) : Int = 0
+
+constraint ValidQuorum {
+  forall t: QuorumVotes(t) >= 0 && QuorumVotes(t) <= 3
+}
+
+fn verify_signed_round() : Bool {
+  let kp = ed25519_keypair_from_seed("node-leader-01")
+  let sig = ed25519_sign(kp, "commit:round-1")
+
+  let s_leader = sock_connect(sock_bind("leader:1"), "follower:1")
+  let s_follower = sock_bind("follower:1")
+
+  let n0 = net_new()
+  let n1 = sock_send(s_leader, n0, sig, 2)
+  let n2 = sock_deliver(n1, 2)
+  let inbox = sock_recv(s_follower, n2)
+
+  return inbox.len() == 1
+    && ed25519_verify(kp.public_key, "commit:round-1", inbox[0].payload)
+}
+
+branch vote(delta: Int) {
+  commit ~> QuorumVotes(t + 1) = QuorumVotes(t) + delta
+  revert ~> QuorumVotes(t + 1) = QuorumVotes(t)
+}
+
+fn main() : Int {
+  assert verify_signed_round()
+  vote(1)
+  vote(1)
+  vote(2)
+  return 0
+}

@@ -721,3 +721,81 @@ fn test_std_testing_physics_crypto_net_quality_gates() {
         String::from_utf8_lossy(&run_out.stderr)
     );
 }
+
+#[test]
+fn test_v07_parallel_solver_aot_query_engine_and_std() {
+    let root = repo_root();
+    let example = root.join("examples/parallel_consensus.vyl");
+
+    // 1. Parallel check (`-j 1` vs `-j 4` produce identical JSON output)
+    let c1 = Command::new(veyl_bin())
+        .args(["check", "--json", "-j", "1"])
+        .arg(&example)
+        .output()
+        .unwrap();
+    assert!(
+        c1.status.success(),
+        "veyl check -j 1 failed: {}",
+        String::from_utf8_lossy(&c1.stderr)
+    );
+    let c4 = Command::new(veyl_bin())
+        .args(["check", "--json", "-j", "4"])
+        .arg(&example)
+        .output()
+        .unwrap();
+    assert!(
+        c4.status.success(),
+        "veyl check -j 4 failed: {}",
+        String::from_utf8_lossy(&c4.stderr)
+    );
+    assert_eq!(c1.stdout, c4.stdout, "parallel check JSON must be deterministic across thread counts");
+
+    // 2. Parallel run (`-j 4`)
+    let r4 = Command::new(veyl_bin())
+        .args(["run", "-j", "4"])
+        .arg(&example)
+        .output()
+        .unwrap();
+    assert!(r4.status.success());
+
+    // 3. Pure-Rust AOT build (`--target aot`)
+    let tmp_dir = std::env::temp_dir().join("veyll_v07_aot_integration");
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let aot_out = tmp_dir.join("consensus_aot.exe");
+    let b_aot = Command::new(veyl_bin())
+        .args(["build", "--target", "aot", "--arch", "x86_64", "--format", "pe", "--release", "-o"])
+        .arg(&aot_out)
+        .arg(&example)
+        .output()
+        .unwrap();
+    assert!(
+        b_aot.status.success(),
+        "veyl build --target aot failed: {}",
+        String::from_utf8_lossy(&b_aot.stderr)
+    );
+    assert!(aot_out.exists());
+
+    #[cfg(target_os = "windows")]
+    {
+        let exec_status = Command::new(&aot_out).status().unwrap();
+        assert!(exec_status.success(), "AOT binary exited with {:?}", exec_status.code());
+    }
+
+    // 4. Incremental query cache CLI (`veyl cache stats` / `clean`)
+    let cache_stats = Command::new(veyl_bin())
+        .args(["cache", "stats"])
+        .arg(root.join("examples"))
+        .output()
+        .unwrap();
+    assert!(cache_stats.status.success());
+
+    let cache_clean = Command::new(veyl_bin())
+        .args(["cache", "clean"])
+        .arg(root.join("examples"))
+        .output()
+        .unwrap();
+    assert!(cache_clean.status.success());
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}

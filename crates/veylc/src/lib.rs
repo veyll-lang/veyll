@@ -6,11 +6,12 @@ pub use docgen::{generate_docs, DocFormat};
 pub use manifest::{
     load_manifest, resolve_manifest, verify_lockfile, write_lockfile, VeylLockfile, VeylManifest,
 };
+pub use veyl_codegen::{AotArch, AotFormat};
 
 use std::io::Write;
 use std::path::Path;
 use termcolor::{Color, ColorChoice, ColorSpec, StandardStream, WriteColor};
-use veyl_codegen::{compile_to_bytecode, compile_to_wasm, emit_c99};
+use veyl_codegen::{compile_to_aot, compile_to_bytecode, compile_to_wasm, emit_c99};
 use veyl_diag::render::{render_summary, render_timeline_status};
 use veyl_diag::{codes, Diagnostic, StatusMarker};
 use veyl_hir::{
@@ -18,6 +19,7 @@ use veyl_hir::{
     HirTemporalIndex, HirUnaryOp, Quantifier,
 };
 use veyl_mir::{lower_hir_to_mir, optimize_mir, MirOptimizationStats};
+use veyl_query::{PersistedQueryCache, QueryDatabase};
 use veyl_runtime::{
     trace_format::{TraceBranchEvent, TraceConverged, TracePruned, TraceTick, TraceTimeline},
     Timeline, TimelineId, TimelineVM, VylTrace,
@@ -25,7 +27,7 @@ use veyl_runtime::{
 use veyl_solver::{
     run_module_tests,
     smt::{verify_module, ProofStatus, SmtBackendKind, SmtLib2Encoder, VerificationReport},
-    solve_module, ConvergedBranch, PrunedBranch, SolveResult, TestOutcome,
+    solve_module, solve_module_parallel, ConvergedBranch, PrunedBranch, SolveResult, TestOutcome,
 };
 use veyl_syntax::span::Span;
 
@@ -105,6 +107,7 @@ pub enum BuildTarget {
     Bytecode,
     Wasm32,
     Native,
+    Aot { arch: AotArch, format: AotFormat },
 }
 
 impl BuildTarget {
@@ -113,6 +116,10 @@ impl BuildTarget {
             "bytecode" | "vylc" => Some(Self::Bytecode),
             "wasm" | "wasm32" => Some(Self::Wasm32),
             "native" | "c99" => Some(Self::Native),
+            "aot" => Some(Self::Aot {
+                arch: AotArch::host_default(),
+                format: AotFormat::host_default(),
+            }),
             _ => None,
         }
     }
@@ -122,6 +129,9 @@ impl BuildTarget {
             BuildTarget::Bytecode => "bytecode (.vylc)",
             BuildTarget::Wasm32 => "wasm32 (.wasm)",
             BuildTarget::Native => "native (C99)",
+            BuildTarget::Aot { format: AotFormat::Pe64, .. } => "native AOT (PE32+ .exe)",
+            BuildTarget::Aot { format: AotFormat::Elf64, .. } => "native AOT (ELF64)",
+            BuildTarget::Aot { format: AotFormat::Object, .. } => "native AOT (ELF64 .o)",
         }
     }
 }
@@ -133,7 +143,7 @@ pub struct BuildArtifact {
     pub opt_stats: MirOptimizationStats,
 }
 
-/// Build a `.vyl` file to bytecode (`.vylc`), WebAssembly (`.wasm`), or native C99 (`.c`).
+/// Build a `.vyl` file to bytecode (`.vylc`), WebAssembly (`.wasm`), native C99 (`.c`), or native AOT.
 pub fn build_file(
     path: &Path,
     target: BuildTarget,
@@ -153,6 +163,7 @@ pub fn build_file(
         BuildTarget::Bytecode => "vylc",
         BuildTarget::Wasm32 => "wasm",
         BuildTarget::Native => "c",
+        BuildTarget::Aot { format, .. } => format.default_extension(),
     };
     let out_path = out
         .map(|p| p.to_path_buf())
@@ -167,6 +178,7 @@ pub fn build_file(
         }
         BuildTarget::Wasm32 => compile_to_wasm(&mir),
         BuildTarget::Native => emit_c99(&mir).into_bytes(),
+        BuildTarget::Aot { arch, format } => compile_to_aot(&mir, arch, format).bytes,
     };
 
     let bytes_written = bytes.len();
@@ -196,13 +208,22 @@ pub struct BenchReport {
 
 /// Benchmark compilation + MIR lowering + constraint solving over `iterations`.
 pub fn bench_file(path: &Path, iterations: usize) -> Result<BenchReport, Vec<Diagnostic>> {
+    bench_file_with_threads(path, iterations, 1)
+}
+
+/// Benchmark compilation + MIR lowering + parallel constraint solving over `iterations`.
+pub fn bench_file_with_threads(
+    path: &Path,
+    iterations: usize,
+    threads: usize,
+) -> Result<BenchReport, Vec<Diagnostic>> {
     let iters = iterations.max(1);
     let start = std::time::Instant::now();
     let mut timelines_per_run = 0usize;
     for _ in 0..iters {
         let hir = compile_file(path)?;
         let _mir = lower_hir_to_mir(&hir);
-        let res = solve_module(&hir)?;
+        let res = solve_module_parallel(&hir, threads)?;
         timelines_per_run = res.timelines.len() + res.pruned.len();
     }
     let total_us = start.elapsed().as_micros();
@@ -485,8 +506,27 @@ pub fn check_file(
     timeline_filter: Option<u64>,
     json_output: bool,
 ) -> Result<CheckResult, Vec<Diagnostic>> {
+    check_file_with_threads(path, timeline_filter, json_output, 1)
+}
+
+/// Check a `.vyl` file using `threads` deterministic parallel solver workers (`0` = auto).
+pub fn check_file_with_threads(
+    path: &Path,
+    timeline_filter: Option<u64>,
+    json_output: bool,
+    threads: usize,
+) -> Result<CheckResult, Vec<Diagnostic>> {
+    let mut db = QueryDatabase::new();
+    let _ = db.load_file_from_disk(path);
+    let _ = db.parse_query(path);
+    let cache_dir = path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join(".veyll-cache");
+    let _ = db.save_disk_cache(&cache_dir);
+
     let hir = compile_file(path)?;
-    let solve_result = solve_module(&hir)?;
+    let solve_result = solve_module_parallel(&hir, threads)?;
 
     Ok(CheckResult {
         file_path: path.display().to_string(),
@@ -495,6 +535,22 @@ pub fn check_file(
         timeline_filter,
         json_output,
     })
+}
+
+/// Read persisted incremental query cache stats from `<dir>/.veyll-cache`.
+pub fn query_cache_stats(dir: &Path) -> std::io::Result<Option<PersistedQueryCache>> {
+    QueryDatabase::load_disk_cache(&dir.join(".veyll-cache"))
+}
+
+/// Remove `<dir>/.veyll-cache`.
+pub fn query_cache_clean(dir: &Path) -> std::io::Result<bool> {
+    let cache_dir = dir.join(".veyll-cache");
+    if cache_dir.exists() {
+        std::fs::remove_dir_all(&cache_dir)?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
 }
 
 /// Result of checking a `.vyl` file.
@@ -650,8 +706,17 @@ impl CheckResult {
 
 /// Run a `.vyl` file (execute valid timelines deterministically, or replay from a state hash).
 pub fn run_file(path: &Path, replay_hash: Option<String>) -> Result<RunResult, Vec<Diagnostic>> {
+    run_file_with_threads(path, replay_hash, 1)
+}
+
+/// Run a `.vyl` file using `threads` deterministic parallel solver workers (`0` = auto).
+pub fn run_file_with_threads(
+    path: &Path,
+    replay_hash: Option<String>,
+    threads: usize,
+) -> Result<RunResult, Vec<Diagnostic>> {
     let hir = compile_file(path)?;
-    let solve_result = solve_module(&hir)?;
+    let solve_result = solve_module_parallel(&hir, threads)?;
     let vm = TimelineVM::from_timelines(solve_result.timelines.clone());
 
     if let Some(query) = replay_hash {

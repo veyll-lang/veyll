@@ -26,3 +26,15 @@ test crypto_commitments {
   assert !verify_commitment("vote:no", "nonce-42", c)
   assert !verify_commitment("vote:yes", "nonce-43", c)
 }
+
+test crypto_ed25519_keypair_sign_and_verify {
+  let kp1 = ed25519_keypair_from_seed("validator-01")
+  let kp2 = ed25519_keypair_from_seed("validator-02")
+  assert kp1.public_key != kp2.public_key
+
+  let sig = ed25519_sign(kp1, "block:42:commit")
+  assert sig.len() == 66
+  assert ed25519_verify(kp1.public_key, "block:42:commit", sig)
+  assert !ed25519_verify(kp2.public_key, "block:42:commit", sig)
+  assert !ed25519_verify(kp1.public_key, "block:42:abort", sig)
+}

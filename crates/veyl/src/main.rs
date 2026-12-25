@@ -7,8 +7,9 @@ use veyl_diag::{explain_code, DiagnosticEmitter, StatusMarker};
 use veyl_solver::smt::SmtBackendKind;
 use veyl_syntax::span::FileId;
 use veylc::{
-    bench_file, build_file, check_file, doc_file, emit_smt2, format_source, replay_trace_file,
-    run_file, save_trace_file, test_file, trace_file, verify_file, BuildTarget, DocFormat,
+    bench_file_with_threads, build_file, check_file_with_threads, doc_file, emit_smt2,
+    format_source, query_cache_clean, query_cache_stats, replay_trace_file, run_file_with_threads,
+    save_trace_file, test_file, trace_file, verify_file, AotArch, AotFormat, BuildTarget, DocFormat,
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -52,6 +53,9 @@ enum Commands {
         /// Emit SMT-LIB2 verification script instead of running check
         #[arg(long)]
         emit_smt2: bool,
+        /// Number of parallel solver worker threads (`0` = auto-detect)
+        #[arg(short = 'j', long, default_value = "0")]
+        threads: usize,
     },
     /// Execute valid timelines deterministically
     Run {
@@ -63,6 +67,9 @@ enum Commands {
         /// Export portable .vyltrace bundle to PATH
         #[arg(long)]
         save_trace: Option<PathBuf>,
+        /// Number of parallel solver worker threads (`0` = auto-detect)
+        #[arg(short = 'j', long, default_value = "0")]
+        threads: usize,
     },
     /// Replay and verify a portable .vyltrace bundle
     Replay {
@@ -101,13 +108,19 @@ enum Commands {
         /// Error code (e.g. E001..E012)
         code: String,
     },
-    /// Compile a .vyl file to bytecode (.vylc), WebAssembly (.wasm), or native C99 (.c)
+    /// Compile a .vyl file to bytecode (.vylc), WebAssembly (.wasm), native C99 (.c), or native AOT
     Build {
         /// Input .vyl file
         file: PathBuf,
-        /// Target backend (`bytecode`, `wasm32`, `native`)
+        /// Target backend (`bytecode`, `wasm32`, `native`, `aot`)
         #[arg(long, default_value = "bytecode")]
         target: String,
+        /// Target CPU architecture for `--target aot` (`host`, `x86_64`, `aarch64`)
+        #[arg(long, default_value = "host")]
+        arch: String,
+        /// Target container format for `--target aot` (`auto`, `pe`, `elf`, `obj`)
+        #[arg(long, default_value = "auto")]
+        format: String,
         /// Enable release optimizations (SMT constraint elision, constant folding, dead-branch pruning)
         #[arg(long)]
         release: bool,
@@ -122,6 +135,9 @@ enum Commands {
         /// Number of benchmark iterations
         #[arg(long, default_value = "10")]
         iterations: usize,
+        /// Number of parallel solver worker threads (`0` = auto-detect)
+        #[arg(short = 'j', long, default_value = "0")]
+        threads: usize,
     },
     /// Generate Markdown or HTML documentation from `///` doc comments
     Doc {
@@ -160,6 +176,27 @@ enum Commands {
         #[arg(long)]
         check: bool,
     },
+    /// Inspect or clean the incremental query cache (`.veyll-cache`)
+    Cache {
+        #[command(subcommand)]
+        action: CacheAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum CacheAction {
+    /// Print persisted incremental query cache statistics
+    Stats {
+        /// Project directory (defaults to current directory)
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+    },
+    /// Remove `.veyll-cache` from the project directory
+    Clean {
+        /// Project directory (defaults to current directory)
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+    },
 }
 
 fn main() -> Result<()> {
@@ -175,12 +212,14 @@ fn main() -> Result<()> {
             smt,
             no_cache,
             emit_smt2: do_smt2,
-        } => cmd_check(file, timeline, json, verify, smt, no_cache, do_smt2),
+            threads,
+        } => cmd_check(file, timeline, json, verify, smt, no_cache, do_smt2, threads),
         Commands::Run {
             file,
             replay,
             save_trace,
-        } => cmd_run(file, replay, save_trace),
+            threads,
+        } => cmd_run(file, replay, save_trace, threads),
         Commands::Replay {
             trace_file,
             timeline,
@@ -194,10 +233,16 @@ fn main() -> Result<()> {
         Commands::Build {
             file,
             target,
+            arch,
+            format,
             release,
             out,
-        } => cmd_build(file, target, release, out),
-        Commands::Bench { file, iterations } => cmd_bench(file, iterations),
+        } => cmd_build(file, target, arch, format, release, out),
+        Commands::Bench {
+            file,
+            iterations,
+            threads,
+        } => cmd_bench(file, iterations, threads),
         Commands::Doc { file, format, out } => cmd_doc(file, format, out),
         Commands::Lsp { stdio: _ } => veyl_lsp::run_stdio_server(),
         Commands::Debug {
@@ -206,6 +251,7 @@ fn main() -> Result<()> {
             break_tick,
         } => cmd_debug(file, stream_json, break_tick),
         Commands::Lock { dir, check } => cmd_lock(dir, check),
+        Commands::Cache { action } => cmd_cache(action),
     }
 }
 
@@ -262,6 +308,7 @@ fn cmd_check(
     smt: String,
     no_cache: bool,
     do_smt2: bool,
+    threads: usize,
 ) -> Result<()> {
     if do_smt2 {
         match emit_smt2(&file) {
@@ -294,14 +341,19 @@ fn cmd_check(
         Some(id)
     };
 
-    match check_file(&file, filter, json) {
+    match check_file_with_threads(&file, filter, json, threads) {
         Ok(result) => result.render()?,
         Err(errors) => print_errors_and_exit(&file, errors),
     }
     Ok(())
 }
 
-fn cmd_run(file: PathBuf, replay: Option<String>, save_trace: Option<PathBuf>) -> Result<()> {
+fn cmd_run(
+    file: PathBuf,
+    replay: Option<String>,
+    save_trace: Option<PathBuf>,
+    threads: usize,
+) -> Result<()> {
     if let Some(out_path) = save_trace {
         match save_trace_file(&file, &out_path) {
             Ok(trace) => {
@@ -316,7 +368,7 @@ fn cmd_run(file: PathBuf, replay: Option<String>, save_trace: Option<PathBuf>) -
         }
     }
 
-    match run_file(&file, replay) {
+    match run_file_with_threads(&file, replay, threads) {
         Ok(result) => result.render()?,
         Err(errors) => print_errors_and_exit(&file, errors),
     }
@@ -455,12 +507,34 @@ fn cmd_explain(code: String) -> Result<()> {
 fn cmd_build(
     file: PathBuf,
     target: String,
+    arch: String,
+    format: String,
     release: bool,
     out: Option<PathBuf>,
 ) -> Result<()> {
-    let bt = BuildTarget::from_str_opt(&target).ok_or_else(|| {
-        anyhow::anyhow!("Invalid --target '{}': expected bytecode, wasm32, or native", target)
-    })?;
+    let bt = if target.trim().eq_ignore_ascii_case("aot") {
+        let aot_arch = if arch.trim().eq_ignore_ascii_case("host") {
+            AotArch::host_default()
+        } else {
+            AotArch::from_str_opt(&arch).ok_or_else(|| {
+                anyhow::anyhow!("Invalid --arch '{}': expected host, x86_64, or aarch64", arch)
+            })?
+        };
+        let aot_format = AotFormat::from_str_opt(&format).ok_or_else(|| {
+            anyhow::anyhow!("Invalid --format '{}': expected auto, pe, elf, or obj", format)
+        })?;
+        BuildTarget::Aot {
+            arch: aot_arch,
+            format: aot_format,
+        }
+    } else {
+        BuildTarget::from_str_opt(&target).ok_or_else(|| {
+            anyhow::anyhow!(
+                "Invalid --target '{}': expected bytecode, wasm32, native, or aot",
+                target
+            )
+        })?
+    };
     match build_file(&file, bt, release, out.as_deref()) {
         Ok(art) => {
             println!(
@@ -488,8 +562,8 @@ fn cmd_build(
     }
 }
 
-fn cmd_bench(file: PathBuf, iterations: usize) -> Result<()> {
-    match bench_file(&file, iterations) {
+fn cmd_bench(file: PathBuf, iterations: usize, threads: usize) -> Result<()> {
+    match bench_file_with_threads(&file, iterations, threads) {
         Ok(rep) => {
             println!(
                 "\n  VEYLL {} · benchmark ({})\n\n  {} {} iterations · avg {} µs/run · {:.0} timelines/sec\n",
@@ -657,6 +731,51 @@ fn cmd_lock(dir: PathBuf, check: bool) -> Result<()> {
             }
         }
     }
+}
+
+fn cmd_cache(action: CacheAction) -> Result<()> {
+    match action {
+        CacheAction::Stats { dir } => match query_cache_stats(&dir)? {
+            Some(c) => {
+                println!(
+                    "\n  VEYLL {} · incremental query cache ({})\n",
+                    VERSION,
+                    dir.display()
+                );
+                println!(
+                    "  {} Revision {} · {} tracked files · {} AST hits / {} misses · {} early cutoffs\n",
+                    StatusMarker::Satisfied.as_str(),
+                    c.revision.0,
+                    c.file_hashes.len(),
+                    c.stats.ast_hits,
+                    c.stats.ast_misses,
+                    c.stats.early_cutoffs
+                );
+            }
+            None => {
+                println!(
+                    "\n  VEYLL {} · incremental query cache ({})\n\n  {} No .veyll-cache/query-db.json found\n",
+                    VERSION,
+                    dir.display(),
+                    StatusMarker::Branched.as_str()
+                );
+            }
+        },
+        CacheAction::Clean { dir } => {
+            let removed = query_cache_clean(&dir)?;
+            println!(
+                "\n  VEYLL {} · incremental query cache\n\n  {} {}\n",
+                VERSION,
+                StatusMarker::Satisfied.as_str(),
+                if removed {
+                    "Removed .veyll-cache"
+                } else {
+                    "No .veyll-cache present"
+                }
+            );
+        }
+    }
+    Ok(())
 }
 
 fn print_errors_and_exit(file: &Path, errors: Vec<veyl_diag::Diagnostic>) -> ! {

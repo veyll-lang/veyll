@@ -140,3 +140,70 @@ pub fn net_in_flight_count(net: SimNetwork) : Int {
 pub fn net_delivered_count(net: SimNetwork) : Int {
   return net.delivered.len()
 }
+
+// ── Deterministic Simulated Sockets ───────────────────────────────────────
+
+/// Deterministic simulated socket bound to `local_addr` and optionally connected to `peer_addr`.
+pub struct SimSocket {
+  local_addr: String,
+  peer_addr: String,
+  connected: Bool,
+  closed: Bool,
+}
+
+/// Bind a new simulated socket to `addr`.
+pub fn sock_bind(addr: String) : SimSocket {
+  return SimSocket {
+    local_addr: addr,
+    peer_addr: "",
+    connected: false,
+    closed: false,
+  }
+}
+
+/// Connect `sock` to `peer` address.
+pub fn sock_connect(sock: SimSocket, peer: String) : SimSocket {
+  return SimSocket {
+    local_addr: sock.local_addr,
+    peer_addr: peer,
+    connected: true,
+    closed: sock.closed,
+  }
+}
+
+/// Send `payload` over `sock` into `net` for delivery at `deliver_at` (no-op if closed or unconnected).
+pub fn sock_send(sock: SimSocket, net: SimNetwork, payload: String, deliver_at: Int) : SimNetwork {
+  if sock.closed || !sock.connected {
+    return net
+  } else {
+    return net_send(net, sock.local_addr, sock.peer_addr, payload, deliver_at)
+  }
+}
+
+/// Advance `net` to `tick` and deliver all unpartitioned due packets.
+pub fn sock_deliver(net: SimNetwork, tick: Int) : SimNetwork {
+  return net_deliver_due(net, tick)
+}
+
+/// Return all delivered packets in `net` addressed to `sock.local_addr`.
+pub fn sock_recv(sock: SimSocket, net: SimNetwork) : List<Packet> {
+  let out : List<Packet> = []
+  let n = net.delivered.len()
+  for i in 0..n {
+    let pkt = net.delivered[i]
+    if pkt.dst == sock.local_addr {
+      let out = list_push(out, pkt)
+    }
+  }
+  return out
+}
+
+/// Close `sock` so subsequent `sock_send` calls are ignored.
+pub fn sock_close(sock: SimSocket) : SimSocket {
+  return SimSocket {
+    local_addr: sock.local_addr,
+    peer_addr: sock.peer_addr,
+    connected: sock.connected,
+    closed: true,
+  }
+}

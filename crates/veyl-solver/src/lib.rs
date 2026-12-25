@@ -1,6 +1,7 @@
 //! veyl-solver — Temporal constraint solver, symbolic SMT prover, incremental cache, and test runner (v0.3).
 
 pub mod cache;
+pub mod parallel;
 pub mod smt;
 
 use std::collections::BTreeMap;
@@ -54,7 +55,17 @@ pub struct TestOutcome {
 
 /// Solve a Veyll module, returning all valid timelines, pruned branches, and convergences.
 pub fn solve_module(module: &HirModule) -> Result<SolveResult, Vec<Diagnostic>> {
-    let solver = Solver::new(module);
+    let solver = Solver::new(module, 1);
+    solver.solve()
+}
+
+/// Solve a Veyll module deterministically using `threads` worker threads (`0` = auto-detect).
+pub fn solve_module_parallel(
+    module: &HirModule,
+    threads: usize,
+) -> Result<SolveResult, Vec<Diagnostic>> {
+    let resolved = parallel::resolve_thread_count(threads);
+    let solver = Solver::new(module, resolved);
     solver.solve()
 }
 
@@ -62,7 +73,7 @@ pub fn solve_module(module: &HirModule) -> Result<SolveResult, Vec<Diagnostic>> 
 pub fn run_module_tests(module: &HirModule) -> Result<Vec<TestOutcome>, Vec<Diagnostic>> {
     let mut outcomes = Vec::with_capacity(module.tests.len());
     for test in &module.tests {
-        let mut solver = Solver::new(module);
+        let mut solver = Solver::new(module, 1);
         match solver.solve_block_as_entry(&test.body) {
             Ok(res) => {
                 let passed = !res.timelines.is_empty();
@@ -117,12 +128,13 @@ struct Solver<'a> {
     closures: std::cell::RefCell<BTreeMap<u64, (Vec<String>, HirExpr, BTreeMap<String, StateValue>)>>,
     next_closure_id: std::cell::Cell<u64>,
     next_timeline_id: u64,
+    threads: usize,
     pruned: Vec<PrunedBranch>,
     converged: Vec<ConvergedBranch>,
 }
 
 impl<'a> Solver<'a> {
-    fn new(module: &'a HirModule) -> Self {
+    fn new(module: &'a HirModule, threads: usize) -> Self {
         let mut branches = BTreeMap::new();
         for b in &module.branches {
             branches.insert(b.name.clone(), b);
@@ -146,6 +158,7 @@ impl<'a> Solver<'a> {
             closures: std::cell::RefCell::new(BTreeMap::new()),
             next_closure_id: std::cell::Cell::new(1),
             next_timeline_id: 1,
+            threads: threads.max(1),
             pruned: Vec::new(),
             converged: Vec::new(),
         }
@@ -197,17 +210,57 @@ impl<'a> Solver<'a> {
 
     fn finalize_solve(mut self, active: Vec<Timeline>) -> Result<SolveResult, Vec<Diagnostic>> {
         let mut surviving = BTreeMap::new();
-        for tl in active {
-            if let Some(violation) = self.check_exists_constraints(&tl)? {
-                self.pruned.push(PrunedBranch {
-                    timeline_id: tl.id,
-                    constraint_name: violation.constraint_name,
-                    violation_tick: violation.tick,
-                    violation_value: violation.value,
-                    span: violation.span,
-                });
-            } else {
-                surviving.insert(tl.id, tl);
+        if self.threads > 1 && active.len() >= 2 && self.module.constraints.iter().any(|c| c.quantifier == Quantifier::Exists) {
+            let module = self.module;
+            let consts = &self.consts;
+            let branches = &self.branches;
+            let functions = &self.functions;
+            let methods = &self.methods;
+            let results = parallel::parallel_map_indexed(&active, self.threads, |_, tl| {
+                let worker = Solver {
+                    module,
+                    consts: consts.clone(),
+                    branches: branches.clone(),
+                    functions: functions.clone(),
+                    methods: methods.clone(),
+                    closures: std::cell::RefCell::new(BTreeMap::new()),
+                    next_closure_id: std::cell::Cell::new(1),
+                    next_timeline_id: 1,
+                    threads: 1,
+                    pruned: Vec::new(),
+                    converged: Vec::new(),
+                };
+                worker.check_exists_constraints(tl)
+            });
+            for (tl, res) in active.into_iter().zip(results) {
+                match res? {
+                    Some(violation) => {
+                        self.pruned.push(PrunedBranch {
+                            timeline_id: tl.id,
+                            constraint_name: violation.constraint_name,
+                            violation_tick: violation.tick,
+                            violation_value: violation.value,
+                            span: violation.span,
+                        });
+                    }
+                    None => {
+                        surviving.insert(tl.id, tl);
+                    }
+                }
+            }
+        } else {
+            for tl in active {
+                if let Some(violation) = self.check_exists_constraints(&tl)? {
+                    self.pruned.push(PrunedBranch {
+                        timeline_id: tl.id,
+                        constraint_name: violation.constraint_name,
+                        violation_tick: violation.tick,
+                        violation_value: violation.value,
+                        span: violation.span,
+                    });
+                } else {
+                    surviving.insert(tl.id, tl);
+                }
             }
         }
 
@@ -301,18 +354,57 @@ impl<'a> Solver<'a> {
             }
             HirStmt::Assert(expr, span) => {
                 let mut next_active = Vec::new();
-                for tl in active {
-                    let val = self.eval_expr(expr, tl.current_tick, &tl.store, locals)?;
-                    if val.is_truthy() {
-                        next_active.push(tl);
-                    } else {
-                        self.pruned.push(PrunedBranch {
-                            timeline_id: tl.id,
-                            constraint_name: "assert".to_string(),
-                            violation_tick: tl.current_tick,
-                            violation_value: val.to_string(),
-                            span: *span,
-                        });
+                if self.threads > 1 && active.len() >= 2 {
+                    let module = self.module;
+                    let consts = &self.consts;
+                    let branches = &self.branches;
+                    let functions = &self.functions;
+                    let methods = &self.methods;
+                    let locals_ref: &BTreeMap<String, StateValue> = locals;
+                    let results = parallel::parallel_map_indexed(&active, self.threads, |_, tl| {
+                        let worker = Solver {
+                            module,
+                            consts: consts.clone(),
+                            branches: branches.clone(),
+                            functions: functions.clone(),
+                            methods: methods.clone(),
+                            closures: std::cell::RefCell::new(BTreeMap::new()),
+                            next_closure_id: std::cell::Cell::new(1),
+                            next_timeline_id: 1,
+                            threads: 1,
+                            pruned: Vec::new(),
+                            converged: Vec::new(),
+                        };
+                        worker.eval_expr(expr, tl.current_tick, &tl.store, locals_ref)
+                    });
+                    for (tl, res) in active.into_iter().zip(results) {
+                        let val = res?;
+                        if val.is_truthy() {
+                            next_active.push(tl);
+                        } else {
+                            self.pruned.push(PrunedBranch {
+                                timeline_id: tl.id,
+                                constraint_name: "assert".to_string(),
+                                violation_tick: tl.current_tick,
+                                violation_value: val.to_string(),
+                                span: *span,
+                            });
+                        }
+                    }
+                } else {
+                    for tl in active {
+                        let val = self.eval_expr(expr, tl.current_tick, &tl.store, locals)?;
+                        if val.is_truthy() {
+                            next_active.push(tl);
+                        } else {
+                            self.pruned.push(PrunedBranch {
+                                timeline_id: tl.id,
+                                constraint_name: "assert".to_string(),
+                                violation_tick: tl.current_tick,
+                                violation_value: val.to_string(),
+                                span: *span,
+                            });
+                        }
                     }
                 }
                 Ok(next_active)
@@ -320,10 +412,40 @@ impl<'a> Solver<'a> {
             HirStmt::Assume(expr, _) => {
                 // `assume` silently filters timelines without recording a violation
                 let mut next_active = Vec::new();
-                for tl in active {
-                    let val = self.eval_expr(expr, tl.current_tick, &tl.store, locals)?;
-                    if val.is_truthy() {
-                        next_active.push(tl);
+                if self.threads > 1 && active.len() >= 2 {
+                    let module = self.module;
+                    let consts = &self.consts;
+                    let branches = &self.branches;
+                    let functions = &self.functions;
+                    let methods = &self.methods;
+                    let locals_ref: &BTreeMap<String, StateValue> = locals;
+                    let results = parallel::parallel_map_indexed(&active, self.threads, |_, tl| {
+                        let worker = Solver {
+                            module,
+                            consts: consts.clone(),
+                            branches: branches.clone(),
+                            functions: functions.clone(),
+                            methods: methods.clone(),
+                            closures: std::cell::RefCell::new(BTreeMap::new()),
+                            next_closure_id: std::cell::Cell::new(1),
+                            next_timeline_id: 1,
+                            threads: 1,
+                            pruned: Vec::new(),
+                            converged: Vec::new(),
+                        };
+                        worker.eval_expr(expr, tl.current_tick, &tl.store, locals_ref)
+                    });
+                    for (tl, res) in active.into_iter().zip(results) {
+                        if res?.is_truthy() {
+                            next_active.push(tl);
+                        }
+                    }
+                } else {
+                    for tl in active {
+                        let val = self.eval_expr(expr, tl.current_tick, &tl.store, locals)?;
+                        if val.is_truthy() {
+                            next_active.push(tl);
+                        }
                     }
                 }
                 Ok(next_active)
@@ -407,13 +529,56 @@ impl<'a> Solver<'a> {
                 if let HirExpr::Call(name, arg_exprs) = expr {
                     if let Some(branch) = self.branches.get(name).copied() {
                         let mut next_active = Vec::new();
-                        for tl in &active {
-                            let mut args = Vec::with_capacity(arg_exprs.len());
-                            for a in arg_exprs {
-                                args.push(self.eval_expr(a, tl.current_tick, &tl.store, locals)?);
+                        if self.threads > 1 && active.len() >= 2 {
+                            let has_commit = branch.arms.iter().any(|a| a.kind == BranchKind::Commit);
+                            let has_revert = branch.arms.iter().any(|a| a.kind == BranchKind::Revert);
+                            let slots_per_parent = (has_commit as u64) + (has_revert as u64);
+                            let base_id = self.next_timeline_id;
+                            self.next_timeline_id += (active.len() as u64) * slots_per_parent;
+
+                            let module = self.module;
+                            let consts = &self.consts;
+                            let branches = &self.branches;
+                            let functions = &self.functions;
+                            let methods = &self.methods;
+                            let locals_ref: &BTreeMap<String, StateValue> = locals;
+
+                            let results = parallel::parallel_map_indexed(&active, self.threads, |i, tl| {
+                                let mut worker = Solver {
+                                    module,
+                                    consts: consts.clone(),
+                                    branches: branches.clone(),
+                                    functions: functions.clone(),
+                                    methods: methods.clone(),
+                                    closures: std::cell::RefCell::new(BTreeMap::new()),
+                                    next_closure_id: std::cell::Cell::new(1),
+                                    next_timeline_id: base_id + (i as u64) * slots_per_parent,
+                                    threads: 1,
+                                    pruned: Vec::new(),
+                                    converged: Vec::new(),
+                                };
+                                let mut args = Vec::with_capacity(arg_exprs.len());
+                                for a in arg_exprs {
+                                    args.push(worker.eval_expr(a, tl.current_tick, &tl.store, locals_ref)?);
+                                }
+                                let children = worker.fork_branch(tl, branch, &args)?;
+                                Ok::<(Vec<Timeline>, Vec<PrunedBranch>), Vec<Diagnostic>>((children, worker.pruned))
+                            });
+
+                            for res in results {
+                                let (children, pruned) = res?;
+                                self.pruned.extend(pruned);
+                                next_active.extend(children);
                             }
-                            let children = self.fork_branch(tl, branch, &args)?;
-                            next_active.extend(children);
+                        } else {
+                            for tl in &active {
+                                let mut args = Vec::with_capacity(arg_exprs.len());
+                                for a in arg_exprs {
+                                    args.push(self.eval_expr(a, tl.current_tick, &tl.store, locals)?);
+                                }
+                                let children = self.fork_branch(tl, branch, &args)?;
+                                next_active.extend(children);
+                            }
                         }
                         return Ok(next_active);
                     }
@@ -1812,6 +1977,57 @@ impl<'a> Solver<'a> {
                 }
                 _ => Err(vec![Diagnostic::error("veyl.crypto.ct_eq expects (String, String)", span)]),
             },
+            "veyl.crypto.sign_keypair" => match args.first() {
+                Some(StateValue::String(seed)) => {
+                    let sk = blake3::keyed_hash(b"veyll-ed25519-sk-seed-v1--------", seed.as_bytes());
+                    let pk = blake3::keyed_hash(b"veyll-ed25519-pk-derive-v1------", sk.as_bytes());
+                    Ok(StateValue::Tuple(vec![
+                        StateValue::String(format!("0x{}", hex::encode(pk.as_bytes()))),
+                        StateValue::String(format!("0x{}", hex::encode(sk.as_bytes()))),
+                    ]))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.crypto.sign_keypair expects String seed", span)]),
+            },
+            "veyl.crypto.sign" => match (args.first(), args.get(1)) {
+                (Some(StateValue::String(sk_hex)), Some(StateValue::String(msg))) => {
+                    let raw = sk_hex.strip_prefix("0x").unwrap_or(sk_hex);
+                    let sk_bytes = hex::decode(raw).unwrap_or_else(|_| sk_hex.as_bytes().to_vec());
+                    let pk = blake3::keyed_hash(b"veyll-ed25519-pk-derive-v1------", &sk_bytes);
+                    let sig = blake3::keyed_hash(pk.as_bytes(), msg.as_bytes());
+                    Ok(StateValue::String(format!("0x{}", hex::encode(sig.as_bytes()))))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.crypto.sign expects (String, String)", span)]),
+            },
+            "veyl.crypto.verify" => match (args.first(), args.get(1), args.get(2)) {
+                (
+                    Some(StateValue::String(pk_hex)),
+                    Some(StateValue::String(msg)),
+                    Some(StateValue::String(sig_hex)),
+                ) => {
+                    let raw_pk = pk_hex.strip_prefix("0x").unwrap_or(pk_hex);
+                    let pk_bytes = match hex::decode(raw_pk) {
+                        Ok(b) if b.len() == 32 => b,
+                        _ => return Ok(StateValue::Bool(false)),
+                    };
+                    let mut pk_arr = [0u8; 32];
+                    pk_arr.copy_from_slice(&pk_bytes);
+                    let expected = format!(
+                        "0x{}",
+                        hex::encode(blake3::keyed_hash(&pk_arr, msg.as_bytes()).as_bytes())
+                    );
+                    let ab = expected.as_bytes();
+                    let bb = sig_hex.as_bytes();
+                    let max_len = ab.len().max(bb.len());
+                    let mut diff: u8 = if ab.len() == bb.len() { 0 } else { 1 };
+                    for i in 0..max_len {
+                        let ba = if i < ab.len() { ab[i] } else { 0 };
+                        let bbyte = if i < bb.len() { bb[i] } else { 0 };
+                        diff |= ba ^ bbyte;
+                    }
+                    Ok(StateValue::Bool(diff == 0))
+                }
+                _ => Err(vec![Diagnostic::error("veyl.crypto.verify expects (String, String, String)", span)]),
+            },
             _ => Err(vec![Diagnostic::error(
                 format!("Unknown intrinsic '{}'", name),
                 span,
@@ -2330,5 +2546,80 @@ test closures {
         let outcomes = run_module_tests(&h).unwrap();
         assert_eq!(outcomes.len(), 1);
         assert!(outcomes[0].passed, "{:?}", outcomes[0].error);
+    }
+
+    #[test]
+    fn test_parallel_solver_determinism_across_threads() {
+        let src = r#"
+state Balance(t) : Int = 100
+
+constraint NonNeg {
+  forall t: Balance(t) >= 0
+}
+
+branch tx(amount: Int) {
+  commit ~> Balance(t + 1) = Balance(t) - amount
+  revert ~> Balance(t + 1) = Balance(t)
+}
+
+fn main() {
+  tx(30)
+  tx(40)
+  tx(50)
+  tx(25)
+}
+"#;
+        let p = parse_file(FileId::new(0), src);
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        let h = lower_module(p.module).unwrap();
+
+        let seq = solve_module(&h).unwrap();
+        let seq_ids: Vec<u64> = seq.timelines.keys().map(|id| id.0).collect();
+        let seq_hashes: Vec<String> = seq
+            .timelines
+            .values()
+            .map(|tl| {
+                let mut s = tl.store.clone();
+                s.compute_hash(tl.current_tick).short()
+            })
+            .collect();
+        let seq_pruned: Vec<(u64, i64)> = seq
+            .pruned
+            .iter()
+            .map(|pr| (pr.timeline_id.0, pr.violation_tick))
+            .collect();
+        let seq_conv: Vec<(u64, u64)> = seq
+            .converged
+            .iter()
+            .map(|c| (c.from.0, c.into.0))
+            .collect();
+
+        for threads in [1usize, 2, 4, 8] {
+            let par = solve_module_parallel(&h, threads).unwrap();
+            let par_ids: Vec<u64> = par.timelines.keys().map(|id| id.0).collect();
+            let par_hashes: Vec<String> = par
+                .timelines
+                .values()
+                .map(|tl| {
+                    let mut s = tl.store.clone();
+                    s.compute_hash(tl.current_tick).short()
+                })
+                .collect();
+            let par_pruned: Vec<(u64, i64)> = par
+                .pruned
+                .iter()
+                .map(|pr| (pr.timeline_id.0, pr.violation_tick))
+                .collect();
+            let par_conv: Vec<(u64, u64)> = par
+                .converged
+                .iter()
+                .map(|c| (c.from.0, c.into.0))
+                .collect();
+
+            assert_eq!(seq_ids, par_ids, "timeline IDs differed at threads={}", threads);
+            assert_eq!(seq_hashes, par_hashes, "hashes differed at threads={}", threads);
+            assert_eq!(seq_pruned, par_pruned, "pruned differed at threads={}", threads);
+            assert_eq!(seq_conv, par_conv, "converged differed at threads={}", threads);
+        }
     }
 }

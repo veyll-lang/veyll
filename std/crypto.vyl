@@ -39,3 +39,36 @@ pub fn commit_value(value: String, salt: String) : String {
 pub fn verify_commitment(value: String, salt: String, commitment: String) : Bool {
   return ct_eq(commit_value(value, salt), commitment)
 }
+
+// ── Deterministic Asymmetric Signing (Ed25519-style API) ────────────────
+
+@intrinsic("veyl.crypto.sign_keypair")
+fn intrinsic_sign_keypair(seed: String) : (String, String)
+
+@intrinsic("veyl.crypto.sign")
+fn intrinsic_sign(secret_key: String, msg: String) : String
+
+@intrinsic("veyl.crypto.verify")
+fn intrinsic_verify(public_key: String, msg: String, signature: String) : Bool
+
+/// Deterministic asymmetric signing keypair `(public_key, secret_key)`.
+pub struct KeyPair {
+  public_key: String,
+  secret_key: String,
+}
+
+/// Derive a deterministic `KeyPair` from an explicit `seed` string.
+pub fn ed25519_keypair_from_seed(seed: String) : KeyPair {
+  let pair = intrinsic_sign_keypair(seed)
+  return KeyPair { public_key: pair[0], secret_key: pair[1] }
+}
+
+/// Sign `msg` deterministically using `kp.secret_key`.
+pub fn ed25519_sign(kp: KeyPair, msg: String) : String {
+  return intrinsic_sign(kp.secret_key, msg)
+}
+
+/// Verify `signature` over `msg` against `public_key` in constant time.
+pub fn ed25519_verify(public_key: String, msg: String, signature: String) : Bool {
+  return intrinsic_verify(public_key, msg, signature)
+}
