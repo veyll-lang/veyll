@@ -39,3 +39,37 @@ test physics_energy_and_momentum {
   assert !energy_conserved(he, 2.5, 0.001)
   assert assert_approx(momentum_1d(2.0, -4.0), -8.0, 0.0001)
 }
+
+test physics_symplectic_energy_and_reversibility {
+  let k = 4.0
+  let m = 1.0
+  let b0 = body1d(1.0, 0.0, m)
+  let e0 = harmonic_energy(k, m, b0.x, b0.v)
+
+  // 100 steps forward with dt = 0.01 preserves total harmonic energy
+  let b_fwd = simulate_harmonic_verlet(b0, k, 0.01, 100)
+  let e1 = harmonic_energy(k, m, b_fwd.x, b_fwd.v)
+  assert energy_conserved(e0, e1, 0.001)
+
+  // Time-reversibility: 100 steps backward with dt = -0.01 recovers initial state
+  let b_rev = simulate_harmonic_verlet(b_fwd, k, -0.01, 100)
+  assert assert_approx(b_rev.x, b0.x, 0.000001)
+  assert assert_approx(b_rev.v, b0.v, 0.000001)
+}
+
+test physics_symplectic_euler_and_leapfrog_2d {
+  let b = body1d(0.0, 0.0, 2.0)
+  let b1 = symplectic_euler_1d(b, 3.0, 0.5)
+  assert assert_approx(b1.v, 1.5, 0.0001)
+  assert assert_approx(b1.x, 0.75, 0.0001)
+
+  let b_harm = symplectic_euler_harmonic(body1d(1.0, 0.0, 1.0), 4.0, 0.01)
+  assert b_harm.v < 0.0
+
+  let b2 = body2d(vec2_zero(), vec2(1.0, 0.0), 1.0)
+  let b2_next = leapfrog_step_2d(b2, vec2(0.0, -2.0), 0.5)
+  assert assert_approx(b2_next.vel.x, 1.0, 0.0001)
+  assert assert_approx(b2_next.vel.y, -1.0, 0.0001)
+  assert assert_approx(b2_next.pos.x, 0.5, 0.0001)
+  assert assert_approx(b2_next.pos.y, -0.5, 0.0001)
+}

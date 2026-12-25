@@ -142,3 +142,70 @@ pub fn energy_conserved(e0: Float, e1: Float, tol: Float) : Bool {
 pub fn momentum_1d(mass: Float, v: Float) : Float {
   return mass * v
 }
+
+// ── Reversible Symplectic Integrators ─────────────────────────────────────
+
+/// 1D point-mass state `(x, v, mass)`.
+pub struct Body1D {
+  x: Float,
+  v: Float,
+  mass: Float,
+}
+
+/// 2D point-mass state `(pos, vel, mass)`.
+pub struct Body2D {
+  pos: Vec2,
+  vel: Vec2,
+  mass: Float,
+}
+
+/// Construct a `Body1D` from position `x`, velocity `v`, and `mass`.
+pub fn body1d(x: Float, v: Float, mass: Float) : Body1D {
+  return Body1D { x: x, v: v, mass: mass }
+}
+
+/// Construct a `Body2D` from position `pos`, velocity `vel`, and `mass`.
+pub fn body2d(pos: Vec2, vel: Vec2, mass: Float) : Body2D {
+  return Body2D { pos: pos, vel: vel, mass: mass }
+}
+
+/// Advance `Body1D` by `dt` under constant acceleration `accel` using Symplectic Euler.
+pub fn symplectic_euler_1d(b: Body1D, accel: Float, dt: Float) : Body1D {
+  let v_next = b.v + accel * dt
+  let x_next = b.x + v_next * dt
+  return Body1D { x: x_next, v: v_next, mass: b.mass }
+}
+
+/// Advance a 1D harmonic oscillator (`F = -k * x`) by `dt` using Symplectic Euler.
+pub fn symplectic_euler_harmonic(b: Body1D, k: Float, dt: Float) : Body1D {
+  let a = (-k * b.x) / b.mass
+  let v_next = b.v + a * dt
+  let x_next = b.x + v_next * dt
+  return Body1D { x: x_next, v: v_next, mass: b.mass }
+}
+
+/// Advance a 1D harmonic oscillator (`F = -k * x`) by `dt` using time-reversible Velocity Verlet.
+pub fn velocity_verlet_harmonic(b: Body1D, k: Float, dt: Float) : Body1D {
+  let a0 = (-k * b.x) / b.mass
+  let v_half = b.v + 0.5 * a0 * dt
+  let x_next = b.x + v_half * dt
+  let a1 = (-k * x_next) / b.mass
+  let v_next = v_half + 0.5 * a1 * dt
+  return Body1D { x: x_next, v: v_next, mass: b.mass }
+}
+
+/// Advance `Body2D` by `dt` under acceleration `accel` using a kick-drift leapfrog step.
+pub fn leapfrog_step_2d(b: Body2D, accel: Vec2, dt: Float) : Body2D {
+  let vel_next = b.vel.add(accel.scale(dt))
+  let pos_next = b.pos.add(vel_next.scale(dt))
+  return Body2D { pos: pos_next, vel: vel_next, mass: b.mass }
+}
+
+/// Integrate a 1D harmonic oscillator for `steps` steps of size `dt` using Velocity Verlet.
+pub fn simulate_harmonic_verlet(b: Body1D, k: Float, dt: Float, steps: Int) : Body1D {
+  let cur = b
+  for i in 0..steps {
+    let cur = velocity_verlet_harmonic(cur, k, dt)
+  }
+  return cur
+}

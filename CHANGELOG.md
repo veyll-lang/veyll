@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.6.4] — 2026-12-25
+
+### Added
+- **`std::physics` Symplectic Integrators** (`std/physics.vyl`, `std/tests/physics.vyltest`): Reversible 1D/2D body states (`Body1D`, `Body2D`, `body1d`, `body2d`) and symplectic integrators (`symplectic_euler_1d`, `symplectic_euler_harmonic`, `velocity_verlet_harmonic`, `leapfrog_step_2d`, `simulate_harmonic_verlet`).
+
+---
+
 ## [0.6.3] — 2026-12-25
 
 ### Added
