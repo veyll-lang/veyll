@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.7.1] — 2026-12-25
+
+### Added
+- **`std::state_machine` Reachability & Sequences** (`std/state_machine.vyl`, `std/tests/state_machine.vyltest`): Added `fsm_available_events`, `fsm_step_sequence`, `fsm_reachable_states`, `fsm_can_reach`, `fsm_has_visited`, and `fsm_reset`.
+
+---
+
 ## [0.7.0] — 2026-12-25
 
 Deterministic multi-core parallel solver, pure-Rust native AOT backend, incremental query engine, and `std::crypto` / `std::net` completions.

@@ -44,3 +44,39 @@ test fsm_transitions_rollback_and_deadlock {
   assert fsm_history_len(m_back) == 1
   assert !fsm_is_deadlocked(m_back)
 }
+
+test fsm_reachability_events_sequence_and_reset {
+  let rules = [
+    rule_new("Init", "prepare", "Prepared"),
+    rule_new("Prepared", "commit", "Committed"),
+    rule_new("Prepared", "abort", "Aborted")
+  ]
+  let m0 = fsm_new("Init", rules)
+
+  let ev0 = fsm_available_events(m0)
+  assert ev0.len() == 1
+  assert ev0[0] == "prepare"
+
+  let reach = fsm_reachable_states(m0, 2)
+  assert reach.len() == 4
+  assert fsm_can_reach(m0, "Committed", 2)
+  assert fsm_can_reach(m0, "Aborted", 2)
+  assert !fsm_can_reach(m0, "Committed", 1)
+
+  let seq_ok = fsm_step_sequence(m0, ["prepare", "abort"])
+  assert seq_ok.is_ok()
+  let m_aborted = match seq_ok {
+    Result::Ok(m) => m,
+    Result::Err(_) => m0,
+  }
+  assert fsm_state(m_aborted) == "Aborted"
+  assert fsm_has_visited(m_aborted, "Init")
+  assert fsm_has_visited(m_aborted, "Prepared")
+  assert fsm_has_visited(m_aborted, "Aborted")
+
+  let m_reset = fsm_reset(m_aborted)
+  assert fsm_state(m_reset) == "Init"
+  assert fsm_history_len(m_reset) == 0
+
+  assert fsm_step_sequence(m0, ["prepare", "unknown"]).is_err()
+}

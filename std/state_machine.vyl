@@ -96,3 +96,102 @@ pub fn fsm_is_deadlocked(m: Fsm) : Bool {
   }
   return !has_outgoing
 }
+
+fn str_list_contains(xs: List<String>, target: String) : Bool {
+  let n = xs.len()
+  let found = false
+  for i in 0..n {
+    if xs[i] == target {
+      let found = true
+    }
+  }
+  return found
+}
+
+/// Return all event names enabled from `m.current` in rule-declaration order.
+pub fn fsm_available_events(m: Fsm) : List<String> {
+  let out : List<String> = []
+  let n = m.rules.len()
+  for i in 0..n {
+    let r = m.rules[i]
+    if r.from_state == m.current && !str_list_contains(out, r.event) {
+      let out = list_push(out, r.event)
+    }
+  }
+  return out
+}
+
+/// Apply a sequence of `events` to `m`, short-circuiting on the first invalid transition.
+pub fn fsm_step_sequence(m: Fsm, events: List<String>) : Result<Fsm, String> {
+  let cur = m
+  let err_msg = ""
+  let failed = false
+  let n = events.len()
+  for i in 0..n {
+    if !failed {
+      let res = fsm_step(cur, events[i])
+      let cur = match res {
+        Result::Ok(next_m) => next_m,
+        Result::Err(_) => cur,
+      }
+      if res.is_err() {
+        let failed = true
+        let err_msg = match res {
+          Result::Ok(_) => "",
+          Result::Err(e) => e,
+        }
+      }
+    }
+  }
+  if failed {
+    return Result::Err(err_msg)
+  } else {
+    return Result::Ok(cur)
+  }
+}
+
+/// Compute all states reachable from `m.current` within `max_depth` transitions (deterministic BFS).
+pub fn fsm_reachable_states(m: Fsm, max_depth: Int) : List<String> {
+  let visited : List<String> = [m.current]
+  let frontier : List<String> = [m.current]
+  let r_len = m.rules.len()
+  for depth in 0..max_depth {
+    let next_frontier : List<String> = []
+    let f_len = frontier.len()
+    for fi in 0..f_len {
+      let st = frontier[fi]
+      for ri in 0..r_len {
+        let r = m.rules[ri]
+        if r.from_state == st && !str_list_contains(visited, r.to_state) {
+          let visited = list_push(visited, r.to_state)
+          let next_frontier = list_push(next_frontier, r.to_state)
+        }
+      }
+    }
+    let frontier = next_frontier
+  }
+  return visited
+}
+
+/// Return `true` if `target` is reachable from `m.current` within `max_depth` transitions.
+pub fn fsm_can_reach(m: Fsm, target: String, max_depth: Int) : Bool {
+  return str_list_contains(fsm_reachable_states(m, max_depth), target)
+}
+
+/// Return `true` if `state_name` is `m.current` or appears in `m.history`.
+pub fn fsm_has_visited(m: Fsm, state_name: String) : Bool {
+  if m.current == state_name {
+    return true
+  } else {
+    return str_list_contains(m.history, state_name)
+  }
+}
+
+/// Reset `m` back to its initial state (`m.history[0]`) with an empty history.
+pub fn fsm_reset(m: Fsm) : Fsm {
+  if m.history.len() == 0 {
+    return m
+  } else {
+    return Fsm { current: m.history[0], history: [], rules: m.rules }
+  }
+}
