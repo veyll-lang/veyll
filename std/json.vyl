@@ -2,6 +2,7 @@
 /// Veyll `std::json` — Canonical, deterministic JSON AST, parser, and sorted-key serializer.
 
 use std::collections
+use std::hash
 
 /// Canonical JSON value representation (object keys are strictly ordered via `BTreeMap`).
 pub enum JsonValue {
@@ -79,4 +80,103 @@ pub fn json_object_keys(v: JsonValue) : List<String> {
     JsonValue::Object(m) => map_keys(m),
     _ => [],
   }
+}
+
+// ── Builders, Path Queries & Canonical Hashing ────────────────────────────
+
+/// Construct `JsonValue::Null`.
+pub fn json_null() : JsonValue {
+  return JsonValue::Null
+}
+
+/// Construct `JsonValue::Boolean(b)`.
+pub fn json_bool(b: Bool) : JsonValue {
+  return JsonValue::Boolean(b)
+}
+
+/// Construct `JsonValue::Num(n)`.
+pub fn json_num(n: Float) : JsonValue {
+  return JsonValue::Num(n)
+}
+
+/// Construct `JsonValue::Str(s)`.
+pub fn json_str(s: String) : JsonValue {
+  return JsonValue::Str(s)
+}
+
+/// Construct `JsonValue::Array(xs)`.
+pub fn json_array(xs: List<JsonValue>) : JsonValue {
+  return JsonValue::Array(xs)
+}
+
+/// Construct an empty `JsonValue::Object`.
+pub fn json_object_empty() : JsonValue {
+  return JsonValue::Object(map_empty())
+}
+
+/// Insert or overwrite `key -> val` inside a `JsonValue::Object` (no-op for non-objects).
+pub fn json_object_set(obj: JsonValue, key: String, val: JsonValue) : JsonValue {
+  return match obj {
+    JsonValue::Object(m) => JsonValue::Object(map_insert(m, key, val)),
+    _ => obj,
+  }
+}
+
+/// Remove `key` from a `JsonValue::Object` (no-op for non-objects).
+pub fn json_object_remove(obj: JsonValue, key: String) : JsonValue {
+  return match obj {
+    JsonValue::Object(m) => JsonValue::Object(map_remove(m, key)),
+    _ => obj,
+  }
+}
+
+/// Append `val` to a `JsonValue::Array` (no-op for non-arrays).
+pub fn json_array_push(arr: JsonValue, val: JsonValue) : JsonValue {
+  return match arr {
+    JsonValue::Array(xs) => JsonValue::Array(list_push(xs, val)),
+    _ => arr,
+  }
+}
+
+/// Retrieve element `idx` from a `JsonValue::Array`, or `Option::None`.
+pub fn json_array_get(arr: JsonValue, idx: Int) : Option<JsonValue> {
+  return match arr {
+    JsonValue::Array(xs) => list_get(xs, idx),
+    _ => Option::None,
+  }
+}
+
+/// Traverse nested `JsonValue::Object` keys along `path`.
+pub fn json_get_path(v: JsonValue, path: List<String>) : Option<JsonValue> {
+  let cur = v
+  let ok = true
+  let n = path.len()
+  for i in 0..n {
+    if ok {
+      let next_opt = json_get(cur, path[i])
+      if next_opt.is_none() {
+        let ok = false
+      } else {
+        let cur = match next_opt {
+          Option::Some(inner) => inner,
+          Option::None => JsonValue::Null,
+        }
+      }
+    }
+  }
+  if ok {
+    return Option::Some(cur)
+  } else {
+    return Option::None
+  }
+}
+
+/// Compute the deterministic BLAKE3 hash of `v` serialized in canonical sorted-key JSON.
+pub fn json_canonical_hash(v: JsonValue) : String {
+  return blake3_str(json_stringify(v))
+}
+
+/// Return `true` when `a` and `b` have identical canonical JSON representations.
+pub fn json_eq_canonical(a: JsonValue, b: JsonValue) : Bool {
+  return json_canonical_hash(a) == json_canonical_hash(b)
 }

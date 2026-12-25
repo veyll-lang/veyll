@@ -40,3 +40,44 @@ test json_parse_canonical_stringify_and_queries {
   assert json_is_null(JsonValue::Null)
   assert json_parse("{bad json").is_err()
 }
+
+test json_builders_path_lookup_and_canonical_hash {
+  let inner = json_object_set(json_object_empty(), "port", json_num(8080.0))
+  let inner2 = json_object_set(inner, "tls", json_bool(true))
+  let root = json_object_set(json_object_empty(), "server", inner2)
+  let root2 = json_object_set(root, "tags", json_array_push(json_array([json_str("v1")]), json_str("v2")))
+
+  let port_opt = json_get_path(root2, ["server", "port"])
+  assert port_opt.is_some()
+  assert match port_opt {
+    Option::Some(v) => match json_as_num(v) {
+      Option::Some(n) => n == 8080.0,
+      Option::None => false,
+    },
+    Option::None => false,
+  }
+  assert json_get_path(root2, ["server", "missing"]).is_none()
+
+  let tags_opt = json_get(root2, "tags")
+  let first_tag = match tags_opt {
+    Option::Some(arr) => json_array_get(arr, 1),
+    Option::None => Option::None,
+  }
+  assert match first_tag {
+    Option::Some(v) => match json_as_str(v) {
+      Option::Some(s) => s == "v2",
+      Option::None => false,
+    },
+    Option::None => false,
+  }
+
+  let parsed_same = match json_parse("{\"b\": 2, \"a\": 1}") {
+    Result::Ok(v) => v,
+    Result::Err(_) => json_null(),
+  }
+  let built_same = json_object_set(json_object_set(json_object_empty(), "a", json_num(1.0)), "b", json_num(2.0))
+  assert json_eq_canonical(parsed_same, built_same)
+
+  let removed = json_object_remove(built_same, "b")
+  assert !json_eq_canonical(removed, built_same)
+}

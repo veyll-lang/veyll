@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.7.2] — 2026-12-25
+
+### Added
+- **`std::json` Builders, Paths & Canonical Hashing** (`std/json.vyl`, `std/tests/json.vyltest`): Added `json_null`, `json_bool`, `json_num`, `json_str`, `json_array`, `json_object_empty`, `json_object_set`, `json_object_remove`, `json_array_push`, `json_array_get`, `json_get_path`, `json_canonical_hash`, and `json_eq_canonical`.
+
+---
+
 ## [0.7.1] — 2026-12-25
 
 ### Added
