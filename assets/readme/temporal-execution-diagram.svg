@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" width="960" height="300" fill="none">
+            <rect width="960" height="300" fill="#0A0C10"/>
+            <g stroke="#1E2433" stroke-width="1">
+              <line x1="80" y1="40" x2="80" y2="260"/>
+              <line x1="320" y1="40" x2="320" y2="260"/>
+              <line x1="560" y1="40" x2="560" y2="260"/>
+              <line x1="800" y1="40" x2="800" y2="260"/>
+            </g>
+            <line x1="320" y1="36" x2="320" y2="264" stroke="#E5A93C" stroke-dasharray="5 5"/>
+            <line x1="560" y1="36" x2="560" y2="264" stroke="#E5A93C" stroke-dasharray="5 5"/>
+            <text x="80" y="28" text-anchor="middle" fill="#5E667A" font-family="'JetBrains Mono', monospace" font-size="11">t = 00</text>
+            <text x="320" y="28" text-anchor="middle" fill="#E5A93C" font-family="'JetBrains Mono', monospace" font-size="11">t = 06 [C1]</text>
+            <text x="560" y="28" text-anchor="middle" fill="#E5A93C" font-family="'JetBrains Mono', monospace" font-size="11">t = 09 [C2]</text>
+            <text x="800" y="28" text-anchor="middle" fill="#5E667A" font-family="'JetBrains Mono', monospace" font-size="11">t = 14</text>
+            <path d="M80 150 L320 150 L410 104 L680 104 L800 150 L890 150" stroke="#5B6BF8" stroke-width="2.5"/>
+            <path d="M320 150 L410 196 L680 196 L800 150" stroke="#2CC7D0" stroke-width="2"/>
+            <path d="M320 150 L410 236 L560 236" stroke="#5E667A" stroke-width="1.5" stroke-dasharray="4 4"/>
+            <line x1="560" y1="226" x2="560" y2="246" stroke="#F45B69" stroke-width="2.5"/>
+            <rect x="74" y="144" width="12" height="12" fill="#F1F3F7"/>
+            <rect x="314" y="144" width="12" height="12" fill="#E5A93C"/>
+            <rect x="794" y="144" width="12" height="12" fill="#34D399"/>
+            <text x="578" y="240" fill="#F45B69" font-family="'JetBrains Mono', monospace" font-size="11">✕ PRUNED (constraint violated)</text>
+            <text x="816" y="154" fill="#34D399" font-family="'JetBrains Mono', monospace" font-size="11">● VERIFIED</text>
+            <text x="415" y="92" fill="#5B6BF8" font-family="'JetBrains Mono', monospace" font-size="11">timeline #01 (valid)</text>
+            <text x="415" y="184" fill="#2CC7D0" font-family="'JetBrains Mono', monospace" font-size="11">timeline #03 (reversible)</text>
+          </svg>

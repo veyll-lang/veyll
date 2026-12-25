@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360" fill="none">
+            <rect width="1280" height="360" fill="#F8F9FB"/>
+            <g stroke="#D8DDE8" stroke-width="1">
+              <line x1="640" y1="0" x2="640" y2="360"/>
+              <line x1="0" y1="180" x2="1280" y2="180"/>
+            </g>
+            <g transform="translate(72, 108) scale(1.45)"><path d="M8 12H16L32 44L36 36H44L36 52H28L8 12Z" fill="#0E1117"/><path d="M39 30L48 12H56L47 30H39Z" fill="#0E1117"/><path d="M28 26L35 12H43L36 26H28Z" fill="#0E1117"/></g>
+            <text x="182" y="168" fill="#0E1117" font-family="'Space Grotesk', sans-serif" font-size="60" font-weight="500" letter-spacing="-2">Veyll</text>
+            <text x="72" y="232" fill="#4A5264" font-family="'Space Grotesk', sans-serif" font-size="26">Beyond linear execution.</text>
+            <text x="72" y="268" fill="#3E4CE0" font-family="'JetBrains Mono', monospace" font-size="14">temporal constraint programming · deterministic replay · .vyl</text>
+            <line x1="920" y1="36" x2="920" y2="324" stroke="#B57812" stroke-width="1.5" stroke-dasharray="6 6"/>
+            <path d="M740 180 L920 180 L1005 110 L1190 110" stroke="#3E4CE0" stroke-width="2.5"/>
+            <path d="M920 180 L1005 250 L1190 250" stroke="#0D8A94" stroke-width="2"/>
+            <path d="M920 180 L975 72 L1065 72" stroke="#7C8496" stroke-width="1.5" stroke-dasharray="4 4"/>
+            <line x1="1065" y1="62" x2="1065" y2="82" stroke="#CC2936" stroke-width="2.5"/>
+            <rect x="734" y="174" width="12" height="12" fill="#0E1117"/>
+            <rect x="914" y="174" width="12" height="12" fill="#B57812"/>
+            <rect x="1184" y="104" width="12" height="12" fill="#0F8A5F"/>
+            <rect x="1184" y="244" width="12" height="12" fill="#0D8A94"/>
+          </svg>

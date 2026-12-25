@@ -5,9 +5,10 @@
 **Beyond linear execution.**
 
 [![CI](https://github.com/veyll-lang/veyll/actions/workflows/ci.yml/badge.svg)](https://github.com/veyll-lang/veyll/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/veylc-1.0.0-5B6BF8?style=flat-square)
-![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-2CC7D0?style=flat-square)
-<img alt="constraints: verified" src="assets/badges/badge-constraints-verified.svg" height="20">
+<img alt="veylc" src="assets/readme/badges/badge-veylc.svg" height="20">
+<img alt="constraints" src="assets/readme/badges/badge-constraints.svg" height="20">
+<img alt="determinism" src="assets/readme/badges/badge-determinism.svg" height="20">
+<img alt="license" src="assets/readme/badges/badge-license.svg" height="20">
 
 [Specification](spec/VeyllSpec.md) · [Wire Format](spec/VylTraceSpec.md) · [Stability & LTS](STABILITY.md) · [Migration Guide](MIGRATION_0X_TO_1_0.md) · [Changelog](CHANGELOG.md)
 
@@ -30,6 +31,11 @@ Rather than treating time as an implicit, destructive side effect—where each s
 | **Branching Timelines** | `branch op(...) { commit ~> ... revert ~> ... }` | Execution forks into candidate trajectories; invalid branches are pruned at the exact violating tick $t$. |
 | **Reversible Computation** | `~>` transitions | State transitions are invertible relations; stepping backward ($t \to t - 1$) is $O(1)$. |
 | **Deterministic Replay** | BLAKE3 + canonical IEEE-754 | Identical `.vyl` inputs yield identical branch IDs, pruning ticks, and Merkle state hashes on every platform. |
+
+<div align="center">
+  <br>
+  <img alt="Veyll Temporal Execution Model" src="assets/readme/temporal-execution-diagram.svg" width="760">
+</div>
 
 ---
 
@@ -201,6 +207,11 @@ veyll/
 Dual-licensed under **MIT** OR **Apache-2.0**.
 
 <div align="center">
-  <br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/logo-horizontal-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/readme/logo-horizontal-light.svg">
+    <img alt="Veyll" src="assets/readme/logo-horizontal-dark.svg" width="220">
+  </picture>
+  <br><br>
   <img alt="Veyll symbol" src="assets/motion-identity/veyll-animated-logo-symbol-dark.gif" width="48">
 </div>

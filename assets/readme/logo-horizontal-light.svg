@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 224 64" width="224" height="64" fill="none">
+            <rect width="224" height="64" fill="#F8F9FB"/>
+            <path d="M8 12H16L32 44L36 36H44L36 52H28L8 12Z" fill="#0E1117"/><path d="M39 30L48 12H56L47 30H39Z" fill="#0E1117"/><path d="M28 26L35 12H43L36 26H28Z" fill="#0E1117"/>
+            <text x="72" y="45" fill="#0E1117" font-family="'Space Grotesk', sans-serif" font-size="38" font-weight="500" letter-spacing="-1">Veyll</text>
+          </svg>
