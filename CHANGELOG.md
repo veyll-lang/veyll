@@ -22,6 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.8.2] — 2026-12-26
+
+### Added
+- **`std::linalg` (`std/linalg.vyl`)**: Added deterministic 2x2 and 3x3 matrix algebra (`Mat2`, `mat2`, `mat2_identity`, `mat2_det`, `mat2_transpose`, `mat2_mul`, `mat2_mul_vec2`, `mat2_inv`, `mat2_solve`, `Mat3`, `mat3`, `mat3_identity`, `mat3_det`, `mat3_mul_vec3`) and unit tests in `std/tests/linalg.vyltest`.
+
+---
+
 ## [0.8.1] — 2026-12-26
 
 ### Added

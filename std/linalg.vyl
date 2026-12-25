@@ -1,0 +1,123 @@
+#![no_prelude]
+/// Veyll `std::linalg` — Deterministic 2x2 and 3x3 matrix algebra and linear system solvers.
+
+use std::math
+use std::physics
+
+// ── 2x2 Matrix Algebra ────────────────────────────────────────────────────
+
+/// Row-major 2x2 matrix with `Float` entries `[[a, b], [c, d]]`.
+pub struct Mat2 {
+  a: Float,
+  b: Float,
+  c: Float,
+  d: Float,
+}
+
+/// Construct a 2x2 matrix from row-major entries.
+pub fn mat2(a: Float, b: Float, c: Float, d: Float) : Mat2 {
+  return Mat2 { a: a, b: b, c: c, d: d }
+}
+
+/// Return the 2x2 identity matrix.
+pub fn mat2_identity() : Mat2 {
+  return Mat2 { a: 1.0, b: 0.0, c: 0.0, d: 1.0 }
+}
+
+/// Compute the determinant `a * d - b * c` of a 2x2 matrix.
+pub fn mat2_det(m: Mat2) : Float {
+  return m.a * m.d - m.b * m.c
+}
+
+/// Return the transpose of a 2x2 matrix.
+pub fn mat2_transpose(m: Mat2) : Mat2 {
+  return Mat2 { a: m.a, b: m.c, c: m.b, d: m.d }
+}
+
+/// Multiply two 2x2 matrices `m * n`.
+pub fn mat2_mul(m: Mat2, n: Mat2) : Mat2 {
+  return Mat2 {
+    a: m.a * n.a + m.b * n.c,
+    b: m.a * n.b + m.b * n.d,
+    c: m.c * n.a + m.d * n.c,
+    d: m.c * n.b + m.d * n.d,
+  }
+}
+
+/// Multiply a 2x2 matrix by a `Vec2` column vector.
+pub fn mat2_mul_vec2(m: Mat2, v: Vec2) : Vec2 {
+  return vec2(m.a * v.x + m.b * v.y, m.c * v.x + m.d * v.y)
+}
+
+/// Invert a 2x2 matrix, returning `Result<Mat2, String>` (`Err` if singular).
+pub fn mat2_inv(m: Mat2) : Result<Mat2, String> {
+  let det = mat2_det(m)
+  if abs_float(det) < 0.000000000001 {
+    return Result::Err("Mat2 is singular (determinant is zero)")
+  }
+  return Result::Ok(Mat2 {
+    a: m.d / det,
+    b: (0.0 - m.b) / det,
+    c: (0.0 - m.c) / det,
+    d: m.a / det,
+  })
+}
+
+/// Solve the 2x2 linear system `m * x = rhs` via Cramer's rule / inversion.
+pub fn mat2_solve(m: Mat2, rhs: Vec2) : Result<Vec2, String> {
+  let det = mat2_det(m)
+  if abs_float(det) < 0.000000000001 {
+    return Result::Err("Mat2 linear system is singular")
+  }
+  let x = (rhs.x * m.d - m.b * rhs.y) / det
+  let y = (m.a * rhs.y - rhs.x * m.c) / det
+  return Result::Ok(vec2(x, y))
+}
+
+// ── 3x3 Matrix Algebra ────────────────────────────────────────────────────
+
+/// Row-major 3x3 matrix with `Float` entries.
+pub struct Mat3 {
+  m00: Float, m01: Float, m02: Float,
+  m10: Float, m11: Float, m12: Float,
+  m20: Float, m21: Float, m22: Float,
+}
+
+/// Construct a 3x3 matrix from row-major entries.
+pub fn mat3(
+  m00: Float, m01: Float, m02: Float,
+  m10: Float, m11: Float, m12: Float,
+  m20: Float, m21: Float, m22: Float,
+) : Mat3 {
+  return Mat3 {
+    m00: m00, m01: m01, m02: m02,
+    m10: m10, m11: m11, m12: m12,
+    m20: m20, m21: m21, m22: m22,
+  }
+}
+
+/// Return the 3x3 identity matrix.
+pub fn mat3_identity() : Mat3 {
+  return Mat3 {
+    m00: 1.0, m01: 0.0, m02: 0.0,
+    m10: 0.0, m11: 1.0, m12: 0.0,
+    m20: 0.0, m21: 0.0, m22: 1.0,
+  }
+}
+
+/// Compute the determinant of a 3x3 matrix.
+pub fn mat3_det(m: Mat3) : Float {
+  let c0 = m.m00 * (m.m11 * m.m22 - m.m12 * m.m21)
+  let c1 = m.m01 * (m.m10 * m.m22 - m.m12 * m.m20)
+  let c2 = m.m02 * (m.m10 * m.m21 - m.m11 * m.m20)
+  return c0 - c1 + c2
+}
+
+/// Multiply a 3x3 matrix by a `Vec3` column vector.
+pub fn mat3_mul_vec3(m: Mat3, v: Vec3) : Vec3 {
+  return vec3(
+    m.m00 * v.x + m.m01 * v.y + m.m02 * v.z,
+    m.m10 * v.x + m.m11 * v.y + m.m12 * v.z,
+    m.m20 * v.x + m.m21 * v.y + m.m22 * v.z,
+  )
+}

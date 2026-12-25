@@ -1,0 +1,66 @@
+use std::linalg
+use std::math
+use std::physics
+
+test mat2_det_transpose_and_mul {
+  let m = mat2(2.0, 1.0, 5.0, 3.0)
+  assert(abs_float(mat2_det(m) - 1.0) < 0.000001)
+
+  let t = mat2_transpose(m)
+  assert(abs_float(t.b - 5.0) < 0.000001)
+  assert(abs_float(t.c - 1.0) < 0.000001)
+
+  let prod = mat2_mul(m, mat2_identity())
+  assert(abs_float(prod.a - 2.0) < 0.000001)
+  assert(abs_float(prod.d - 3.0) < 0.000001)
+
+  let v = mat2_mul_vec2(m, vec2(1.0, 2.0))
+  assert(abs_float(v.x - 4.0) < 0.000001)
+  assert(abs_float(v.y - 11.0) < 0.000001)
+}
+
+test mat2_inv_and_solve {
+  let m = mat2(4.0, 7.0, 2.0, 6.0)
+  let ok_inv = match mat2_inv(m) {
+    Result::Ok(inv) => {
+      let id = mat2_mul(m, inv)
+      assert(abs_float(id.a - 1.0) < 0.000001)
+      assert(abs_float(id.b) < 0.000001)
+      assert(abs_float(id.c) < 0.000001)
+      assert(abs_float(id.d - 1.0) < 0.000001)
+      true
+    },
+    Result::Err(_) => false,
+  }
+  assert(ok_inv)
+
+  let ok_sol = match mat2_solve(mat2(2.0, 1.0, 1.0, -1.0), vec2(5.0, 1.0)) {
+    Result::Ok(sol) => {
+      assert(abs_float(sol.x - 2.0) < 0.000001)
+      assert(abs_float(sol.y - 1.0) < 0.000001)
+      true
+    },
+    Result::Err(_) => false,
+  }
+  assert(ok_sol)
+
+  let singular = mat2_inv(mat2(1.0, 2.0, 2.0, 4.0))
+  assert(singular.is_err())
+}
+
+test mat3_det_and_mul_vec3 {
+  let id = mat3_identity()
+  assert(abs_float(mat3_det(id) - 1.0) < 0.000001)
+
+  let m = mat3(
+    1.0, 2.0, 3.0,
+    0.0, 1.0, 4.0,
+    5.0, 6.0, 0.0,
+  )
+  assert(abs_float(mat3_det(m) - 1.0) < 0.000001)
+
+  let v = mat3_mul_vec3(m, vec3(1.0, 2.0, 3.0))
+  assert(abs_float(v.x - 14.0) < 0.000001)
+  assert(abs_float(v.y - 14.0) < 0.000001)
+  assert(abs_float(v.z - 17.0) < 0.000001)
+}
