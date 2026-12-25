@@ -22,6 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.8.8] — 2026-12-26
+
+### Added
+- **Domain Stdlib Quality Gates (`veyl` integration tests)**: Added `test_v08_domain_stdlib_linalg_graph_encoding_csv_stats` verifying `veyl test` and `veyl doc` across `std::linalg`, `std::graph`, `std::encoding`, `std::csv`, and `std::stats`.
+- **`std::core` & `std/PLAN.md`**: Updated `VEYLL_PATCH = 8` in `std/core.vyl` (and `std/tests/core.vyltest`) and recorded Phase S5 domain stdlib progress in `std/PLAN.md`.
+
+---
+
 ## [0.8.7] — 2026-12-26
 
 ### Added

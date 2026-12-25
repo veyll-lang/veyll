@@ -108,7 +108,7 @@ To support the full `std/` surface cleanly in `.vyl`, the compiler and runtime r
 | **Phase S2** | `v0.5.11` – `v0.5.20` (**Completed**) | `collections` (`List`, `Map`, `IntSet`, `IntDeque`, `RingBuffer`), `string`, `iter`, `fmt` | Closures (`\|x\| ...`), higher-order `Fn` calls, persistent collection & UTF-8 string intrinsics |
 | **Phase S3** | `v0.5.21` – `v0.5.27` (**Completed**) | `time`, `temporal`, `hash` (BLAKE3, Merkle, `SplitMix64`), `state_machine` | Closure combinators in `option`/`result`, BLAKE3 & PRNG intrinsics in `veyl-solver` |
 | **Phase S4** | `v0.6.0` – `v0.7.12` (**Completed**) | `sync`, `json`, `io` (`EffectLog`, `VirtualFs`, `SagaLog`), `testing`, `physics`, `crypto`, `net` | Replayable effect log hooks, canonical JSON intrinsics, property-test shrinking, SHA-256/Ed25519-style intrinsics, simulated sockets |
-| **Phase S5** | `v0.8.x`+ (**Planned**) | Trait `impl`s across `std/` (`Eq`, `Ord`, `Hashable`, `Display`, `Reversible`), `std::linalg`, `std::graph`, `std::regex`, `std::csv`, `std::bignum` | Associated types, generic `impl<T: Bound>`, contract-checked (`requires`/`ensures`) stdlib invariants |
+| **Phase S5** | `v0.8.1` – `v0.8.8` (**In Progress — Domain Stdlib Delivered**) | `std::linalg`, `std::graph`, `std::encoding`, `std::csv`, `std::stats` (implemented & verified); remaining: trait `impl`s across `std/`, `std::regex`, `std::bignum` | `veyl.enc.*` hex/base64 intrinsics, numeric underscores, block `match` arms, contract-checked (`requires`/`ensures`) invariants |
 
 ### Mandatory Quality Gates (Per Module)
 1. **Documentation:** 100% of `pub` items have `///` doc comments and compile-checked examples verified via `veyl doc`.

@@ -904,3 +904,59 @@ fn test_v08_cegar_contracts_smt_theories_and_domain_std() {
     assert!(nra.status.success());
     assert!(String::from_utf8_lossy(&nra.stdout).contains("QF_NRA"));
 }
+
+#[test]
+fn test_v08_domain_stdlib_linalg_graph_encoding_csv_stats() {
+    let root = repo_root();
+    let suites = [
+        "std/tests/linalg.vyltest",
+        "std/tests/graph.vyltest",
+        "std/tests/encoding.vyltest",
+        "std/tests/csv.vyltest",
+        "std/tests/stats.vyltest",
+    ];
+    for suite in suites {
+        let out = Command::new(veyl_bin())
+            .arg("test")
+            .arg(root.join(suite))
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "suite {} failed:\nstdout: {}\nstderr: {}",
+            suite,
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    let tmp_doc = std::env::temp_dir().join("veyll_v08_domain_std_doc_gate");
+    let _ = std::fs::remove_dir_all(&tmp_doc);
+    std::fs::create_dir_all(&tmp_doc).unwrap();
+    for (idx, m) in [
+        "std/linalg.vyl",
+        "std/graph.vyl",
+        "std/encoding.vyl",
+        "std/csv.vyl",
+        "std/stats.vyl",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let out_md = tmp_doc.join(format!("doc_{}.md", idx));
+        let doc_out = Command::new(veyl_bin())
+            .args(["doc", "--format", "md", "-o"])
+            .arg(&out_md)
+            .arg(root.join(m))
+            .output()
+            .unwrap();
+        assert!(
+            doc_out.status.success(),
+            "veyl doc {} failed: {}",
+            m,
+            String::from_utf8_lossy(&doc_out.stderr)
+        );
+        assert!(out_md.exists());
+    }
+    let _ = std::fs::remove_dir_all(&tmp_doc);
+}
