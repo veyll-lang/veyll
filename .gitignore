@@ -3,3 +3,14 @@
 **/*.rs.bk
 *.vyl.hir.json
 *.vyltrace
+
+# AI assistant & internal planning notes
+PATCHES.md
+**/PLAN.md
+PLAN.md
+CLAUDE.md
+AGENTS.md
+GEMINI.md
+.claude/
+.cursor/
+.gemini/
