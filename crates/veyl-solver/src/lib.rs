@@ -1742,6 +1742,18 @@ impl<'a> Solver<'a> {
                 }
                 _ => Err(vec![Diagnostic::error("veyl.hash.hash_pair expects (String, String)", span)]),
             },
+            "veyl.rand.splitmix64_next" => {
+                let st = expect_i(0)? as u64;
+                let next_state = st.wrapping_add(0x9e37_79b9_7f4a_7c15);
+                let mut z = next_state;
+                z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+                z = z ^ (z >> 31);
+                Ok(StateValue::Tuple(vec![
+                    StateValue::Int(next_state as i64),
+                    StateValue::Int(z as i64),
+                ]))
+            }
             _ => Err(vec![Diagnostic::error(
                 format!("Unknown intrinsic '{}'", name),
                 span,

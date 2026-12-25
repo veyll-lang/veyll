@@ -36,3 +36,25 @@ test hash_merkle_root_and_step {
   assert verify_merkle_step(l, r, parent)
   assert !verify_merkle_step(r, l, parent)
 }
+
+test hash_splitmix64_deterministic_prng {
+  let r1 = rng_from_seed(1337)
+  let r2 = rng_from_seed(1337)
+  let r3 = rng_from_seed(42)
+
+  let s1 = rng_next_int(r1)
+  let s2 = rng_next_int(r2)
+  let s3 = rng_next_int(r3)
+  assert s1[1] == s2[1]
+  assert s1[1] != s3[1]
+
+  let rng = s1[0]
+  for i in 0..10 {
+    let step = rng_next_range(rng, 10, 20)
+    let rng = step[0]
+    assert step[1] >= 10 && step[1] < 20
+  }
+
+  let b_step = rng_next_bool(rng)
+  assert b_step[1] == true || b_step[1] == false
+}

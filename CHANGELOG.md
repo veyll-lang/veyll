@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.25] — 2026-12-23
+
+Explicit-seed deterministic `SplitMix64` PRNG in `std::hash`.
+
+### Added
+- **PRNG Intrinsic (`veyl-solver`):**
+  - Implemented `veyl.rand.splitmix64_next` returning `(next_state, mixed_value)` deterministically.
+- **`std::hash` (`std/hash.vyl`):**
+  - Added `SplitMix64`, `rng_from_seed`, `rng_next_int`, `rng_next_range`, and `rng_next_bool`.
+- **Tests (`std/tests/hash.vyltest`):**
+  - Expanded hash test suite with seed reproducibility, seed divergence, and `[lo, hi)` range assertions.
+
+---
+
 ## [0.5.24] — 2026-12-23
 
 Cryptographic BLAKE3 hashing, canonical float bits, and Merkle root verification in `std::hash`.

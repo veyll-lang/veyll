@@ -56,3 +56,43 @@ pub fn merkle_root(leaves: List<String>) : String {
 pub fn verify_merkle_step(left: String, right: String, expected_parent: String) : Bool {
   return hash_pair(left, right) == expected_parent
 }
+
+// ── Explicit-Seed Deterministic PRNG (SplitMix64) ─────────────────────────
+
+/// Deterministic 64-bit SplitMix64 generator state (never uses ambient OS entropy).
+pub struct SplitMix64 {
+  rng_state: Int,
+}
+
+@intrinsic("veyl.rand.splitmix64_next")
+fn intrinsic_splitmix64_next(rng_state: Int) : (Int, Int)
+
+/// Construct a deterministic `SplitMix64` generator from an explicit `seed`.
+pub fn rng_from_seed(seed: Int) : SplitMix64 {
+  return SplitMix64 { rng_state: seed }
+}
+
+/// Advance `rng` and return `(next_rng, next_int)`.
+pub fn rng_next_int(rng: SplitMix64) : (SplitMix64, Int) {
+  let step = intrinsic_splitmix64_next(rng.rng_state)
+  return (SplitMix64 { rng_state: step[0] }, step[1])
+}
+
+/// Advance `rng` and return `(next_rng, val)` with `val` in `[lo, hi)`.
+pub fn rng_next_range(rng: SplitMix64, lo: Int, hi: Int) : (SplitMix64, Int) {
+  let step = rng_next_int(rng)
+  if hi <= lo {
+    return (step[0], lo)
+  } else {
+    let span = hi - lo
+    let raw = abs(step[1])
+    let offset = raw % span
+    return (step[0], lo + offset)
+  }
+}
+
+/// Advance `rng` and return `(next_rng, bool)`.
+pub fn rng_next_bool(rng: SplitMix64) : (SplitMix64, Bool) {
+  let step = rng_next_int(rng)
+  return (step[0], (step[1] % 2) == 0)
+}
