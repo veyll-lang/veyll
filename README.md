@@ -1,6 +1,10 @@
 <div align="center">
 
-<img alt="Veyll — Beyond linear execution." src="./assets/readme/veyll-animated-banner-dark.gif" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/veyll-animated-banner-dark.gif" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/readme/veyll-animated-banner-light.gif" />
+  <img alt="Veyll — Beyond linear execution." src="./assets/readme/veyll-animated-banner-dark.gif" width="100%">
+</picture>
 
 <br><br>
 
