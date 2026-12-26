@@ -30,12 +30,10 @@ esac
 
 TARGET="${ARCH_TAG}-${OS_TAG}"
 if [ "$VERSION" = "latest" ]; then
-  BASE_URL="https://github.com/veyll-lang/veyll/releases/latest/download"
-  ARCHIVE="veyll-${TARGET}.tar.gz"
-else
-  BASE_URL="https://github.com/veyll-lang/veyll/releases/download/${VERSION}"
-  ARCHIVE="veyll-${VERSION}-${TARGET}.tar.gz"
+  VERSION="$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/veyll-lang/veyll/releases/latest | sed 's|.*/tag/||')"
 fi
+BASE_URL="https://github.com/veyll-lang/veyll/releases/download/${VERSION}"
+ARCHIVE="veyll-${VERSION}-${TARGET}.tar.gz"
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT

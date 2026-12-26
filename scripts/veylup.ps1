@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     veylup — Official Veyll toolchain installer for Windows.
 #>
@@ -17,12 +17,11 @@ $arch = if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture 
 $target = "$arch-pc-windows-msvc"
 
 if ($Version -eq "latest") {
-    $baseUrl = "https://github.com/veyll-lang/veyll/releases/latest/download"
-    $archive = "veyll-$target.zip"
-} else {
-    $baseUrl = "https://github.com/veyll-lang/veyll/releases/download/$Version"
-    $archive = "veyll-$Version-$target.zip"
+    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/veyll-lang/veyll/releases/latest" -Headers @{ "User-Agent" = "veylup" }
+    $Version = $release.tag_name
 }
+$baseUrl = "https://github.com/veyll-lang/veyll/releases/download/$Version"
+$archive = "veyll-$Version-$target.zip"
 
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("veylup-" + [System.Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
@@ -51,7 +50,9 @@ try {
     Copy-Item (Join-Path $extracted.FullName "veyl.exe") (Join-Path $binDir "veyl.exe") -Force
     Copy-Item (Join-Path $extracted.FullName "veylc.exe") (Join-Path $binDir "veylc.exe") -Force
     if (Test-Path (Join-Path $extracted.FullName "std")) {
-        Copy-Item (Join-Path $extracted.FullName "std") (Join-Path $Prefix "std") -Recurse -Force
+        $destStd = Join-Path $Prefix "std"
+        if (Test-Path $destStd) { Remove-Item -Recurse -Force $destStd }
+        Copy-Item (Join-Path $extracted.FullName "std") $destStd -Recurse -Force
     }
 
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
