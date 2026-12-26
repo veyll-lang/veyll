@@ -14,6 +14,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.1] — 2026-12-26
+
+### Added
+- **Bundled `veyl-trace` in `veylup` (`scripts/veylup.sh`, `scripts/veylup.ps1`)**:
+  - Installs and updates `veyl`, `veylc`, `std/`, and `veyl-trace` together from official GitHub Releases with SHA-256 verification, idempotent version checks, `toolchain.json` / `update-check.json` metadata, and post-install `--version` checks (opt out with `--no-trace` / `VEYLL_NO_TRACE=1`).
+- **Installation Checks & Self-Update (`veyl doctor`, `veyl update`)**:
+  - Added `veyl doctor [--json]` verifying installed `veyl`, `veylc`, `veyl-trace`, `std/` path, and WCAG 2.1 AA diagnostic health.
+  - Added `veyl update [--check] [--no-trace] [--force]` and cached, non-intrusive update reminders when a newer `veyl` or `veyl-trace` version is available.
+
+### Fixed
+- Resolved latest release tags in `veylup.ps1` / `veylup.sh` and made `veylup.ps1` 100% compatible with `Invoke-Expression` (`irm ... | iex`).
+
+---
+
 ## [1.0.0] — 2026-12-26
 
 ### Added

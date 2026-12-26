@@ -1227,3 +1227,30 @@ fn test_v10_ga_wire_format_migrate_and_stability() {
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn test_v10_doctor_and_update_check() {
+    let doc_human = Command::new(veyl_bin()).arg("doctor").output().unwrap();
+    assert!(
+        doc_human.status.success(),
+        "veyl doctor failed: {}",
+        String::from_utf8_lossy(&doc_human.stderr)
+    );
+
+    let doc_json = Command::new(veyl_bin())
+        .args(["doctor", "--json"])
+        .output()
+        .unwrap();
+    assert!(doc_json.status.success());
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&doc_json.stdout).expect("veyl doctor --json must emit valid JSON");
+    assert_eq!(parsed["healthy"], true);
+    assert!(parsed["checks"].as_array().unwrap().len() >= 5);
+
+    let upd_chk = Command::new(veyl_bin())
+        .args(["update", "--check"])
+        .output()
+        .unwrap();
+    assert!(upd_chk.status.success());
+    assert!(String::from_utf8_lossy(&upd_chk.stdout).contains("veyl-trace"));
+}

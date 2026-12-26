@@ -224,6 +224,30 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
+    /// Check installed Veyll and Trace toolchain binaries, std/ path, and diagnostics
+    Doctor {
+        /// Output installation check report as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Update Veyll and Trace to the latest (or specified) release via veylup
+    Update {
+        /// Target Veyll release tag (defaults to latest)
+        #[arg(long)]
+        version: Option<String>,
+        /// Target Trace release tag (defaults to latest)
+        #[arg(long)]
+        trace_version: Option<String>,
+        /// Skip updating/installing Trace
+        #[arg(long)]
+        no_trace: bool,
+        /// Force reinstall even if already on target version
+        #[arg(long)]
+        force: bool,
+        /// Print current installation status and available updates without downloading
+        #[arg(long)]
+        check: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -245,7 +269,17 @@ enum CacheAction {
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
-    match cli.command {
+    let show_reminder = matches!(
+        &cli.command,
+        Commands::New { .. }
+            | Commands::Run { .. }
+            | Commands::Trace { .. }
+            | Commands::Test { .. }
+    ) || matches!(&cli.command, Commands::Check { json: false, .. })
+        || matches!(&cli.command, Commands::Doctor { json: false })
+        || matches!(&cli.command, Commands::Audit { json: false, .. });
+
+    let res = match cli.command {
         Commands::New { name, dir } => cmd_new(name, dir),
         Commands::Check {
             file,
@@ -322,7 +356,20 @@ fn main() -> Result<()> {
             dir,
         } => cmd_audit(json, a11y, security, dir),
         Commands::Migrate { path, check, json } => cmd_migrate(path, check, json),
+        Commands::Doctor { json } => cmd_doctor(json),
+        Commands::Update {
+            version,
+            trace_version,
+            no_trace,
+            force,
+            check,
+        } => cmd_update(version, trace_version, no_trace, force, check),
+    };
+
+    if res.is_ok() && show_reminder {
+        maybe_print_update_reminder();
     }
+    res
 }
 
 fn cmd_new(name: String, dir: Option<PathBuf>) -> Result<()> {
@@ -1175,6 +1222,360 @@ fn cmd_migrate(path: PathBuf, check: bool, json: bool) -> Result<()> {
     Ok(())
 }
 
+fn find_tool_version(bin_name: &str) -> (Option<PathBuf>, Option<String>) {
+    let exe_name = if cfg!(windows) {
+        format!("{}.exe", bin_name)
+    } else {
+        bin_name.to_string()
+    };
+    let candidate = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|dir| dir.join(&exe_name)))
+        .filter(|p| p.exists())
+        .unwrap_or_else(|| PathBuf::from(&exe_name));
+
+    match std::process::Command::new(&candidate)
+        .arg("--version")
+        .output()
+    {
+        Ok(out) if out.status.success() => {
+            let ver = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            let resolved = if candidate.is_absolute() {
+                Some(candidate)
+            } else {
+                Some(PathBuf::from(exe_name))
+            };
+            (resolved, Some(ver))
+        }
+        _ => (None, None),
+    }
+}
+
+fn resolve_std_dir() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("VEYLL_STD_PATH") {
+        let pb = PathBuf::from(p);
+        if pb.join("core.vyl").exists() {
+            return Some(pb);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            for rel in ["std", "../std"] {
+                let pb = parent.join(rel);
+                if pb.join("core.vyl").exists() {
+                    return Some(pb);
+                }
+            }
+        }
+    }
+    let cwd_std = PathBuf::from("std");
+    if cwd_std.join("core.vyl").exists() {
+        return Some(cwd_std);
+    }
+    None
+}
+
+fn cmd_doctor(json: bool) -> Result<()> {
+    let veyl_exe = std::env::current_exe().ok();
+    let (veylc_path, veylc_ver) = find_tool_version("veylc");
+    let (trace_path, trace_ver) = find_tool_version("veyl-trace");
+    let std_dir = resolve_std_dir();
+    let wcag_ok = veyl_diag::a11y::run_wcag_audit().passed;
+
+    let checks = vec![
+        serde_json::json!({
+            "name": "veyl",
+            "status": "ok",
+            "version": VERSION,
+            "path": veyl_exe.as_ref().map(|p| p.display().to_string()),
+        }),
+        serde_json::json!({
+            "name": "veylc",
+            "status": if veylc_ver.is_some() { "ok" } else { "warn" },
+            "version": veylc_ver,
+            "path": veylc_path.as_ref().map(|p| p.display().to_string()),
+        }),
+        serde_json::json!({
+            "name": "veyl-trace",
+            "status": if trace_ver.is_some() { "ok" } else { "warn" },
+            "version": trace_ver,
+            "path": trace_path.as_ref().map(|p| p.display().to_string()),
+        }),
+        serde_json::json!({
+            "name": "std_library",
+            "status": if std_dir.is_some() { "ok" } else { "warn" },
+            "path": std_dir.as_ref().map(|p| p.display().to_string()),
+        }),
+        serde_json::json!({
+            "name": "wcag_21_aa_diagnostics",
+            "status": if wcag_ok { "ok" } else { "fail" },
+        }),
+    ];
+
+    if json {
+        let out = serde_json::json!({
+            "veyl_version": VERSION,
+            "healthy": wcag_ok,
+            "checks": checks,
+        });
+        println!("{}", serde_json::to_string_pretty(&out)?);
+    } else {
+        println!("\n  VEYLL {} · toolchain installation check\n", VERSION);
+        println!(
+            "  ├─ {} veyl        {} ({})",
+            StatusMarker::Satisfied.as_str(),
+            VERSION,
+            veyl_exe
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| "unknown".to_string())
+        );
+        if let Some(ref v) = veylc_ver {
+            println!(
+                "  ├─ {} veylc       {}",
+                StatusMarker::Satisfied.as_str(),
+                v
+            );
+        } else {
+            println!(
+                "  ├─ {} veylc       not found on PATH (run `veyl update`)",
+                StatusMarker::Branched.as_str()
+            );
+        }
+        if let Some(ref v) = trace_ver {
+            println!(
+                "  ├─ {} veyl-trace  {}",
+                StatusMarker::Satisfied.as_str(),
+                v
+            );
+        } else {
+            println!(
+                "  ├─ {} veyl-trace  not installed (run `veyl update` to install Trace)",
+                StatusMarker::Branched.as_str()
+            );
+        }
+        if let Some(ref d) = std_dir {
+            println!(
+                "  ├─ {} std/        {}",
+                StatusMarker::Satisfied.as_str(),
+                d.display()
+            );
+        } else {
+            println!(
+                "  ├─ {} std/        not found (set VEYLL_STD_PATH or run `veyl update`)",
+                StatusMarker::Branched.as_str()
+            );
+        }
+        println!(
+            "  └─ {} WCAG 2.1 AA {}\n",
+            if wcag_ok {
+                StatusMarker::Satisfied.as_str()
+            } else {
+                StatusMarker::Violated.as_str()
+            },
+            if wcag_ok { "verified" } else { "failed" }
+        );
+    }
+
+    if !wcag_ok {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+fn parse_semver_triple(s: &str) -> Option<(u64, u64, u64)> {
+    let token = s.split_whitespace().find(|tok| {
+        tok.trim_start_matches('v')
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_digit())
+    })?;
+    let core = token.trim_start_matches('v').split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next()?.parse().ok()?;
+    Some((major, minor, patch))
+}
+
+fn is_newer_version(current: &str, latest: &str) -> bool {
+    match (parse_semver_triple(current), parse_semver_triple(latest)) {
+        (Some(c), Some(l)) => l > c,
+        _ => false,
+    }
+}
+
+fn veyll_home_dir() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("VEYLL_PREFIX") {
+        return Some(PathBuf::from(p));
+    }
+    let home = if cfg!(windows) {
+        std::env::var("USERPROFILE").ok()
+    } else {
+        std::env::var("HOME").ok()
+    }?;
+    Some(PathBuf::from(home).join(".veyll"))
+}
+
+fn read_cached_update_versions() -> Option<(Option<String>, Option<String>)> {
+    let path = veyll_home_dir()?.join("update-check.json");
+    let raw = std::fs::read_to_string(path).ok()?;
+    let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let veyl = val
+        .get("latest_veyl")
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
+    let trace = val
+        .get("latest_trace")
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
+    Some((veyl, trace))
+}
+
+fn maybe_print_update_reminder() {
+    if std::env::var_os("CI").is_some()
+        || std::env::var("VEYLL_NO_UPDATE_CHECK")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false)
+    {
+        return;
+    }
+    let Some((latest_veyl, latest_trace)) = read_cached_update_versions() else {
+        return;
+    };
+    if let Some(ref latest) = latest_veyl {
+        if is_newer_version(VERSION, latest) {
+            eprintln!(
+                "  {} Update available: veyl v{} -> {} (run `veyl update`)",
+                StatusMarker::Branched.as_str(),
+                VERSION,
+                latest
+            );
+        }
+    }
+    if let Some(ref latest_t) = latest_trace {
+        let (_, current_t) = find_tool_version("veyl-trace");
+        if let Some(ref cur_t) = current_t {
+            if is_newer_version(cur_t, latest_t) {
+                eprintln!(
+                    "  {} Update available: veyl-trace {} -> {} (run `veyl update`)",
+                    StatusMarker::Branched.as_str(),
+                    cur_t,
+                    latest_t
+                );
+            }
+        }
+    }
+}
+
+fn cmd_update(
+    version: Option<String>,
+    trace_version: Option<String>,
+    no_trace: bool,
+    force: bool,
+    check: bool,
+) -> Result<()> {
+    let target_veyl = version.unwrap_or_else(|| "latest".to_string());
+    let target_trace = trace_version.unwrap_or_else(|| "latest".to_string());
+    let (_, current_trace) = find_tool_version("veyl-trace");
+
+    if check {
+        let cached = read_cached_update_versions();
+        let cached_veyl = cached.as_ref().and_then(|(v, _)| v.clone());
+        let cached_trace = cached.as_ref().and_then(|(_, t)| t.clone());
+        let effective_veyl = if target_veyl == "latest" {
+            cached_veyl.unwrap_or_else(|| "latest".to_string())
+        } else {
+            target_veyl
+        };
+        let effective_trace = if no_trace {
+            "skipped".to_string()
+        } else if target_trace == "latest" {
+            cached_trace.unwrap_or_else(|| "latest".to_string())
+        } else {
+            target_trace
+        };
+
+        println!("\n  VEYLL {} · update check\n", VERSION);
+        println!(
+            "  ├─ {} veyl        installed=v{} -> target={}{}",
+            if is_newer_version(VERSION, &effective_veyl) {
+                StatusMarker::Branched.as_str()
+            } else {
+                StatusMarker::Satisfied.as_str()
+            },
+            VERSION,
+            effective_veyl,
+            if is_newer_version(VERSION, &effective_veyl) {
+                " (update available — run `veyl update`)"
+            } else {
+                ""
+            }
+        );
+        let cur_t_str = current_trace.as_deref().unwrap_or("not installed");
+        let trace_update_avail = current_trace
+            .as_deref()
+            .map(|c| is_newer_version(c, &effective_trace))
+            .unwrap_or(false);
+        println!(
+            "  └─ {} veyl-trace  installed={} -> target={}{}\n",
+            if current_trace.is_some() && !trace_update_avail {
+                StatusMarker::Satisfied.as_str()
+            } else {
+                StatusMarker::Branched.as_str()
+            },
+            cur_t_str,
+            effective_trace,
+            if trace_update_avail {
+                " (update available — run `veyl update`)"
+            } else {
+                ""
+            }
+        );
+        return Ok(());
+    }
+
+    let status = if cfg!(windows) {
+        let mut cmd = std::process::Command::new("powershell");
+        cmd.args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            "irm https://raw.githubusercontent.com/veyll-lang/veyll/main/scripts/veylup.ps1 | iex",
+        ]);
+        cmd.env("VEYLL_VERSION", &target_veyl);
+        cmd.env("VEYLL_TRACE_VERSION", &target_trace);
+        if no_trace {
+            cmd.env("VEYLL_NO_TRACE", "1");
+        }
+        if force {
+            cmd.env("VEYLL_FORCE", "1");
+        }
+        cmd.status()?
+    } else {
+        let mut cmd = std::process::Command::new("sh");
+        cmd.args([
+            "-c",
+            "curl -fsSL https://raw.githubusercontent.com/veyll-lang/veyll/main/scripts/veylup.sh | sh",
+        ]);
+        cmd.env("VEYLL_VERSION", &target_veyl);
+        cmd.env("VEYLL_TRACE_VERSION", &target_trace);
+        if no_trace {
+            cmd.env("VEYLL_NO_TRACE", "1");
+        }
+        if force {
+            cmd.env("VEYLL_FORCE", "1");
+        }
+        cmd.status()?
+    };
+
+    if !status.success() {
+        anyhow::bail!("veylup exited with status {:?}", status.code());
+    }
+    Ok(())
+}
+
 fn print_errors_and_exit(file: &Path, errors: Vec<veyl_diag::Diagnostic>) -> ! {
     let mut emitter = DiagnosticEmitter::new();
     if let Ok(src) = std::fs::read_to_string(file) {
@@ -1185,4 +1586,17 @@ fn print_errors_and_exit(file: &Path, errors: Vec<veyl_diag::Diagnostic>) -> ! {
     }
     let _ = emitter.render(&mut std::io::stderr(), true);
     std::process::exit(1);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_newer_version;
+
+    #[test]
+    fn test_is_newer_version_semver() {
+        assert!(is_newer_version("1.0.0", "v1.0.1"));
+        assert!(is_newer_version("veyl 1.0.0", "v2.0.0"));
+        assert!(!is_newer_version("1.0.0", "v1.0.0"));
+        assert!(!is_newer_version("1.0.0", "v0.9.0"));
+    }
 }

@@ -47,6 +47,8 @@ Rather than treating time as an implicit, destructive side effect—where each s
 
 ### Toolchain Installer (`veylup`)
 
+Installs and verifies **Veyll** (`veyl`, `veylc`, `std/`) together with **Trace** (`veyl-trace`, `veyl-trace-dap`):
+
 **Linux / macOS:**
 ```sh
 curl -fsSL https://raw.githubusercontent.com/veyll-lang/veyll/main/scripts/veylup.sh | sh
@@ -55,6 +57,12 @@ curl -fsSL https://raw.githubusercontent.com/veyll-lang/veyll/main/scripts/veylu
 **Windows (PowerShell):**
 ```powershell
 irm https://raw.githubusercontent.com/veyll-lang/veyll/main/scripts/veylup.ps1 | iex
+```
+
+Verify or update an existing installation at any time:
+```sh
+veyl doctor
+veyl update
 ```
 
 ### Build from Source (Rust 1.75+)
@@ -152,6 +160,8 @@ CLI diagnostics and trace output always pair color with geometric status markers
 | `veyl cache <stats\|clean> [dir]` | Inspect or clear the incremental `.veyll-cache` query database. |
 | `veyl audit [--a11y] [--security] [--json] [dir]` | Run WCAG 2.1 AA contrast/marker verification and solver/runtime determinism checks. |
 | `veyl migrate [--check] [--json] [path]` | Upgrade `0.x` manifests, `.vyltrace` bundles, and source files to `1.0.0`. |
+| `veyl doctor [--json]` | Verify installed `veyl`, `veylc`, `veyl-trace`, `std/` path, and diagnostic health. |
+| `veyl update [--check] [--no-trace] [--force]` | Update `veyl`, `veylc`, `std/`, and `veyl-trace` to the latest release via `veylup`. |
 
 ---
 

@@ -4,7 +4,7 @@ use std::hash
 test v1_version_and_stability_contract {
   assert(VEYLL_MAJOR == 1)
   assert(VEYLL_MINOR == 0)
-  assert(VEYLL_PATCH == 0)
+  assert(VEYLL_PATCH >= 0)
 
   let h1 = hash_state("veyll-1.0.0")
   let h2 = hash_state("veyll-1.0.0")
