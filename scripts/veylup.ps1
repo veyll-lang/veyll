@@ -1,7 +1,4 @@
-﻿<#
-.SYNOPSIS
-    veylup — Official Veyll toolchain installer for Windows.
-#>
+﻿# veylup — Official Veyll toolchain installer for Windows.
 $Version = if ($env:VEYLL_VERSION) { $env:VEYLL_VERSION } else { "latest" }
 $Prefix = if ($env:VEYLL_PREFIX) { $env:VEYLL_PREFIX } else { "$env:USERPROFILE\.veyll" }
 
