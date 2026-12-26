@@ -162,6 +162,8 @@ CLI diagnostics and trace output always pair color with geometric status markers
 | `veyl migrate [--check] [--json] [path]` | Upgrade `0.x` manifests, `.vyltrace` bundles, and source files to `1.0.0`. |
 | `veyl doctor [--json]` | Verify installed `veyl`, `veylc`, `veyl-trace`, `std/` path, and diagnostic health. |
 | `veyl update [--check] [--no-trace] [--force]` | Update `veyl`, `veylc`, `std/`, and `veyl-trace` to the latest release via `veylup`. |
+| `veyl uninstall [--dry-run] [--keep-trace] [--yes]` | Remove installed `veyl`, `veylc`, `veyl-trace`, and `std/` from the installation prefix. |
+| `veyl help [command]` | Print CLI overview or detailed usage for any subcommand. |
 
 ---
 

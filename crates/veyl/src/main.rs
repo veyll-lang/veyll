@@ -16,7 +16,13 @@ use veylc::{
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Parser)]
-#[command(name = "veyl", version = VERSION, about = "Veyll — Beyond linear execution.", long_about = None)]
+#[command(
+    name = "veyl",
+    version = VERSION,
+    about = "Veyll — Beyond linear execution.",
+    long_about = None,
+    after_help = "Use `veyl help <command>` for detailed usage of any subcommand.\n\nToolchain management:\n  veyl doctor     Verify installed veyl, veylc, veyl-trace, and std/ library\n  veyl update     Update Veyll and Trace to the latest release via veylup\n  veyl uninstall  Remove installed Veyll and Trace toolchain binaries\n\nDocumentation: https://docs.veyll.org"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -248,6 +254,21 @@ enum Commands {
         #[arg(long)]
         check: bool,
     },
+    /// Uninstall Veyll and Trace toolchain binaries from the installation prefix
+    Uninstall {
+        /// Installation prefix directory (defaults to VEYLL_PREFIX or ~/.veyll)
+        #[arg(long)]
+        prefix: Option<PathBuf>,
+        /// Keep veyl-trace and veyl-trace-dap installed
+        #[arg(long)]
+        keep_trace: bool,
+        /// Skip interactive confirmation prompt
+        #[arg(short = 'y', long)]
+        yes: bool,
+        /// Preview files that would be removed without deleting anything
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -364,6 +385,12 @@ fn main() -> Result<()> {
             force,
             check,
         } => cmd_update(version, trace_version, no_trace, force, check),
+        Commands::Uninstall {
+            prefix,
+            keep_trace,
+            yes,
+            dry_run,
+        } => cmd_uninstall(prefix, keep_trace, yes, dry_run),
     };
 
     if res.is_ok() && show_reminder {
@@ -1573,6 +1600,150 @@ fn cmd_update(
     if !status.success() {
         anyhow::bail!("veylup exited with status {:?}", status.code());
     }
+    Ok(())
+}
+
+fn cmd_uninstall(
+    custom_prefix: Option<PathBuf>,
+    keep_trace: bool,
+    yes: bool,
+    dry_run: bool,
+) -> Result<()> {
+    use std::io::Write;
+
+    let clean_user_path = custom_prefix.is_none();
+    let prefix = custom_prefix
+        .or_else(veyll_home_dir)
+        .ok_or_else(|| anyhow::anyhow!("Could not determine Veyll installation prefix"))?;
+    let bin_dir = prefix.join("bin");
+
+    let exe_suffix = if cfg!(windows) { ".exe" } else { "" };
+    let mut target_files = vec![
+        bin_dir.join(format!("veylc{}", exe_suffix)),
+        bin_dir.join(format!("veyl{}", exe_suffix)),
+    ];
+    if !keep_trace {
+        target_files.push(bin_dir.join(format!("veyl-trace{}", exe_suffix)));
+        target_files.push(bin_dir.join(format!("veyl-trace-dap{}", exe_suffix)));
+    }
+    let meta_files = [
+        prefix.join("toolchain.json"),
+        prefix.join("update-check.json"),
+    ];
+    let std_dir = prefix.join("std");
+
+    let existing_files: Vec<PathBuf> = target_files
+        .into_iter()
+        .chain(meta_files)
+        .filter(|p| p.exists())
+        .collect();
+    let has_std = std_dir.exists();
+
+    println!("\n  VEYLL {} · toolchain uninstall\n", VERSION);
+    println!("  Prefix: {}", prefix.display());
+
+    if existing_files.is_empty() && !has_std {
+        println!(
+            "  {} Nothing to uninstall under {}\n",
+            StatusMarker::Satisfied.as_str(),
+            prefix.display()
+        );
+        return Ok(());
+    }
+
+    for f in &existing_files {
+        println!(
+            "  ├─ {} remove {}",
+            StatusMarker::Branched.as_str(),
+            f.display()
+        );
+    }
+    if has_std {
+        println!(
+            "  ├─ {} remove {}",
+            StatusMarker::Branched.as_str(),
+            std_dir.display()
+        );
+    }
+
+    if dry_run {
+        println!(
+            "  └─ {} dry run complete (no files modified)\n",
+            StatusMarker::Satisfied.as_str()
+        );
+        return Ok(());
+    }
+
+    if !yes {
+        print!("\n  Proceed with uninstall? [y/N]: ");
+        std::io::stdout().flush()?;
+        let mut input = String::new();
+        std::io::stdin().read_line(&mut input)?;
+        let ans = input.trim().to_ascii_lowercase();
+        if ans != "y" && ans != "yes" {
+            println!(
+                "  {} Uninstall cancelled\n",
+                StatusMarker::Branched.as_str()
+            );
+            return Ok(());
+        }
+    }
+
+    let current_exe = std::env::current_exe().ok();
+    let mut deferred_self: Option<PathBuf> = None;
+
+    for f in &existing_files {
+        let is_self = current_exe.as_ref().is_some_and(|ce| ce == f);
+        if cfg!(windows) && is_self {
+            deferred_self = Some(f.clone());
+        } else {
+            std::fs::remove_file(f)?;
+        }
+    }
+    if has_std {
+        std::fs::remove_dir_all(&std_dir)?;
+    }
+
+    if cfg!(windows) && clean_user_path {
+        let bin_str = bin_dir.display().to_string().replace('\'', "''");
+        let ps_cmd = format!(
+            "$p = [Environment]::GetEnvironmentVariable('Path', 'User'); \
+             if ($p) {{ \
+               $filtered = ($p -split ';' | Where-Object {{ $_ -and ($_ -ne '{0}') }}) -join ';'; \
+               [Environment]::SetEnvironmentVariable('Path', $filtered, 'User') \
+             }}",
+            bin_str
+        );
+        let _ = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", &ps_cmd])
+            .status();
+    }
+
+    // Remove empty bin/ and prefix directories when safe
+    if deferred_self.is_none() {
+        let _ = std::fs::remove_dir(&bin_dir);
+        let _ = std::fs::remove_dir(&prefix);
+    } else if let Some(self_path) = deferred_self {
+        let _ = std::process::Command::new("cmd")
+            .args([
+                "/C",
+                &format!(
+                    "ping 127.0.0.1 -n 2 >nul & del /F /Q \"{}\"",
+                    self_path.display()
+                ),
+            ])
+            .spawn();
+    }
+
+    println!(
+        "  └─ {} Uninstalled Veyll{}\n",
+        StatusMarker::Satisfied.as_str(),
+        if keep_trace {
+            " (kept Trace)"
+        } else {
+            " and Trace"
+        }
+    );
     Ok(())
 }
 

@@ -1254,3 +1254,57 @@ fn test_v10_doctor_and_update_check() {
     assert!(upd_chk.status.success());
     assert!(String::from_utf8_lossy(&upd_chk.stdout).contains("veyl-trace"));
 }
+
+#[test]
+fn test_v10_help_and_uninstall_dry_run_and_prefix() {
+    let help_root = Command::new(veyl_bin()).arg("help").output().unwrap();
+    assert!(help_root.status.success());
+    let help_txt = String::from_utf8_lossy(&help_root.stdout);
+    assert!(help_txt.contains("uninstall"));
+    assert!(help_txt.contains("doctor"));
+    assert!(help_txt.contains("update"));
+
+    let help_sub = Command::new(veyl_bin())
+        .args(["help", "uninstall"])
+        .output()
+        .unwrap();
+    assert!(help_sub.status.success());
+    assert!(String::from_utf8_lossy(&help_sub.stdout).contains("--keep-trace"));
+
+    let tmp = std::env::temp_dir().join("veyll_v10_uninstall_integration");
+    let _ = std::fs::remove_dir_all(&tmp);
+    let bin_dir = tmp.join("bin");
+    let std_dir = tmp.join("std");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    std::fs::create_dir_all(&std_dir).unwrap();
+
+    let suffix = if cfg!(windows) { ".exe" } else { "" };
+    let veyl_p = bin_dir.join(format!("veyl{}", suffix));
+    let veylc_p = bin_dir.join(format!("veylc{}", suffix));
+    let trace_p = bin_dir.join(format!("veyl-trace{}", suffix));
+    std::fs::write(&veyl_p, b"bin").unwrap();
+    std::fs::write(&veylc_p, b"bin").unwrap();
+    std::fs::write(&trace_p, b"bin").unwrap();
+    std::fs::write(std_dir.join("core.vyl"), b"// std").unwrap();
+
+    let dry = Command::new(veyl_bin())
+        .args(["uninstall", "--dry-run", "--prefix"])
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(dry.status.success());
+    assert!(veyl_p.exists() && trace_p.exists() && std_dir.exists());
+
+    let keep = Command::new(veyl_bin())
+        .args(["uninstall", "--yes", "--keep-trace", "--prefix"])
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(keep.status.success());
+    assert!(!veyl_p.exists());
+    assert!(!veylc_p.exists());
+    assert!(!std_dir.exists());
+    assert!(trace_p.exists());
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
