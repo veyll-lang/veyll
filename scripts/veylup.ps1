@@ -2,10 +2,8 @@
 .SYNOPSIS
     veylup — Official Veyll toolchain installer for Windows.
 #>
-param(
-    [string]$Version = "latest",
-    [string]$Prefix = "$env:USERPROFILE\.veyll"
-)
+$Version = if ($env:VEYLL_VERSION) { $env:VEYLL_VERSION } else { "latest" }
+$Prefix = if ($env:VEYLL_PREFIX) { $env:VEYLL_PREFIX } else { "$env:USERPROFILE\.veyll" }
 
 $ErrorActionPreference = "Stop"
 

@@ -229,7 +229,7 @@ jobs:
             echo ""
             echo "**Windows PowerShell (\`veylup\`):**"
             echo "\`\`\`powershell"
-            echo "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/veyll-lang/veyll/${TAG}/scripts/veylup.ps1))) -Version ${TAG}"
+            echo "\$env:VEYLL_VERSION = \"${TAG}\"; irm https://raw.githubusercontent.com/veyll-lang/veyll/${TAG}/scripts/veylup.ps1 | iex"
             echo "\`\`\`"
             echo ""
             echo "## Checksums & Sigstore Verification"
