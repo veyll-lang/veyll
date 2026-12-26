@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Installation Checks & Self-Update (`veyl doctor`, `veyl update`)**:
   - Added `veyl doctor [--json]` verifying installed `veyl`, `veylc`, `veyl-trace`, `std/` path, and WCAG 2.1 AA diagnostic health.
   - Added `veyl update [--check] [--no-trace] [--force]` and cached, non-intrusive update reminders when a newer `veyl` or `veyl-trace` version is available.
+  - Added `veyl uninstall [--prefix <dir>] [--keep-trace] [--yes] [--dry-run]` and enhanced `veyl help` guidance.
 
 ### Fixed
 - Resolved latest release tags in `veylup.ps1` / `veylup.sh` and made `veylup.ps1` 100% compatible with `Invoke-Expression` (`irm ... | iex`).
