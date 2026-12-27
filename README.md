@@ -43,6 +43,19 @@ Rather than treating time as an implicit, destructive side effect—where each s
 
 ---
 
+## Supported File Formats
+
+- <img src="./assets/icons/veyll-vyl-icon.svg" width="16" align="absmiddle"> **`.vyl`** — Veyll temporal source module.
+- <img src="./assets/icons/veyll-vylspec-icon.svg" width="16" align="absmiddle"> **`.vylspec`** — Formal temporal specification module.
+- <img src="./assets/icons/veyll-vyltest-icon.svg" width="16" align="absmiddle"> **`.vyltest`** — Deterministic temporal test suite.
+- <img src="./assets/icons/veyll-vylc-icon.svg" width="16" align="absmiddle"> **`.vylc`** — Compiled Veyll bytecode module.
+- <img src="./assets/icons/veyll-vyltrace-icon.svg" width="16" align="absmiddle"> **`.vyltrace`** — Portable BLAKE3-verified execution & replay bundle.
+- <img src="./assets/icons/veyll-manifest-icon.svg" width="16" align="absmiddle"> **`veyl.toml`** — Project manifest (`edition = "2026"`).
+- <img src="./assets/icons/veyll-lock-icon.svg" width="16" align="absmiddle"> **`veyl.lock`** — Deterministic BLAKE3 dependency lockfile.
+- <img src="./assets/icons/veyll-vylfmt-icon.svg" width="16" align="absmiddle"> **`.vylfmt.toml`** — Lossless formatter configuration.
+
+---
+
 ## Installation
 
 ### Toolchain Installer (`veylup`)
@@ -220,7 +233,7 @@ veyll/
 
 ## License
 
-Dual-licensed under **MIT** OR **Apache-2.0**.
+Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
 
 <p align="center">
   <picture>

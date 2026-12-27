@@ -5,12 +5,20 @@
 *.vyltrace
 
 # AI assistant & internal planning notes
+ROADMAP.md
+**/ROADMAP.md
 PATCHES.md
-**/PLAN.md
+**/PATCHES.md
 PLAN.md
+**/PLAN.md
 CLAUDE.md
+**/CLAUDE.md
 AGENTS.md
+**/AGENTS.md
 GEMINI.md
+**/GEMINI.md
 .claude/
 .cursor/
+.windsurf/
 .gemini/
+.antigravity/
