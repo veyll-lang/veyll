@@ -4,7 +4,10 @@ set -eu
 
 VERSION="${VEYLL_VERSION:-latest}"
 TRACE_VERSION="${VEYLL_TRACE_VERSION:-latest}"
+LOOM_VERSION="${VEYLL_LOOM_VERSION:-latest}"
 NO_TRACE="${VEYLL_NO_TRACE:-0}"
+WITH_LOOM="${VEYLL_WITH_LOOM:-}"
+NO_LOOM="${VEYLL_NO_LOOM:-0}"
 FORCE="${VEYLL_FORCE:-0}"
 PREFIX="${VEYLL_PREFIX:-$HOME/.veyll}"
 
@@ -12,7 +15,10 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --version)       VERSION="$2"; shift 2 ;;
     --trace-version) TRACE_VERSION="$2"; shift 2 ;;
+    --loom-version)  LOOM_VERSION="$2"; shift 2 ;;
     --no-trace)      NO_TRACE=1; shift 1 ;;
+    --with-loom)     WITH_LOOM=1; NO_LOOM=0; shift 1 ;;
+    --no-loom)       NO_LOOM=1; WITH_LOOM=0; shift 1 ;;
     --force)         FORCE=1; shift 1 ;;
     --prefix)        PREFIX="$2"; shift 2 ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
@@ -49,6 +55,38 @@ if [ "$NO_TRACE" != "1" ] && [ "$TRACE_VERSION" = "latest" ]; then
   fi
 fi
 
+# Prompt whether to install Veyll Loom when not explicitly specified
+if [ "$NO_LOOM" != "1" ] && [ -z "$WITH_LOOM" ]; then
+  if [ -t 0 ]; then
+    printf "  ? Install Veyll Loom package manager (loom, loom-server)? [Y/n] "
+    read -r LOOM_ANS || LOOM_ANS=""
+  elif [ -r /dev/tty ]; then
+    printf "  ? Install Veyll Loom package manager (loom, loom-server)? [Y/n] " >/dev/tty
+    read -r LOOM_ANS </dev/tty || LOOM_ANS=""
+  else
+    LOOM_ANS="n"
+  fi
+  case "$LOOM_ANS" in
+    [nN]|[nN][oO]) NO_LOOM=1; WITH_LOOM=0 ;;
+    *) WITH_LOOM=1 ;;
+  esac
+fi
+
+if [ "$WITH_LOOM" = "1" ] && [ "$OS" = "Darwin" ]; then
+  echo "  ▲ Prebuilt loom binaries for macOS are scheduled for v2.0.0; skipping loom."
+  NO_LOOM=1
+  WITH_LOOM=0
+fi
+
+if [ "$WITH_LOOM" = "1" ] && [ "$NO_LOOM" != "1" ] && [ "$LOOM_VERSION" = "latest" ]; then
+  LOOM_VERSION="$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/veyll-lang/loom/releases/latest | sed 's|.*/tag/||' || true)"
+  if [ -z "$LOOM_VERSION" ] || [ "$LOOM_VERSION" = "https://github.com/veyll-lang/loom/releases" ]; then
+    echo "  ! Could not resolve veyll-lang/loom latest release; skipping loom."
+    NO_LOOM=1
+    WITH_LOOM=0
+  fi
+fi
+
 INSTALLED_VEYL=""
 if [ -x "${BIN_DIR}/veyl" ]; then
   INSTALLED_VEYL="v$("${BIN_DIR}/veyl" --version 2>/dev/null | sed -n 's/.*\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n1)"
@@ -57,6 +95,11 @@ fi
 INSTALLED_TRACE=""
 if [ -x "${BIN_DIR}/veyl-trace" ]; then
   INSTALLED_TRACE="v$("${BIN_DIR}/veyl-trace" --version 2>/dev/null | sed -n 's/.*\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n1)"
+fi
+
+INSTALLED_LOOM=""
+if [ -x "${BIN_DIR}/loom" ]; then
+  INSTALLED_LOOM="v$("${BIN_DIR}/loom" --version 2>/dev/null | sed -n 's/.*\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n1)"
 fi
 
 TMP_DIR="$(mktemp -d)"
@@ -111,19 +154,44 @@ if [ "$NO_TRACE" != "1" ]; then
   fi
 fi
 
-# 3. Write toolchain metadata & verify binaries
+# 3. Install or upgrade Loom (loom, loom-server) when selected
+if [ "$WITH_LOOM" = "1" ] && [ "$NO_LOOM" != "1" ]; then
+  if [ "$FORCE" != "1" ] && [ "$INSTALLED_LOOM" = "$LOOM_VERSION" ] && [ -x "${BIN_DIR}/loom-server" ]; then
+    echo "  ● loom ${LOOM_VERSION} is already up to date"
+  else
+    if [ -n "$INSTALLED_LOOM" ] && [ "$INSTALLED_LOOM" != "v" ]; then
+      echo "  ▲ Upgrading loom ${INSTALLED_LOOM} -> ${LOOM_VERSION}..."
+    else
+      echo "  ▲ Installing loom ${LOOM_VERSION} (${TARGET})..."
+    fi
+    L_BASE_URL="https://github.com/veyll-lang/loom/releases/download/${LOOM_VERSION}"
+    L_ARCHIVE="loom-${LOOM_VERSION}-${TARGET}.tar.gz"
+    curl -fsSL "${L_BASE_URL}/${L_ARCHIVE}" -o "${TMP_DIR}/${L_ARCHIVE}"
+    curl -fsSL "${L_BASE_URL}/SHA256SUMS" -o "${TMP_DIR}/SHA256SUMS.loom"
+    (cd "$TMP_DIR" && sha256sum -c --ignore-missing SHA256SUMS.loom)
+
+    mkdir -p "${TMP_DIR}/loom-extract"
+    tar -xzf "${TMP_DIR}/${L_ARCHIVE}" -C "${TMP_DIR}/loom-extract"
+    find "${TMP_DIR}/loom-extract" -type f \( -name 'loom' -o -name 'loom-server' \) -exec cp {} "${BIN_DIR}/" \;
+    chmod +x "${BIN_DIR}/loom" "${BIN_DIR}/loom-server" 2>/dev/null || true
+  fi
+fi
+
+# 4. Write toolchain metadata & verify binaries
 cat > "${PREFIX}/toolchain.json" <<EOF
 {
   "target": "${TARGET}",
   "veyl": "${VERSION}",
-  "trace": "$([ "$NO_TRACE" = "1" ] && echo "null" || echo "${TRACE_VERSION}")"
+  "trace": "$([ "$NO_TRACE" = "1" ] && echo "null" || echo "${TRACE_VERSION}")",
+  "loom": "$([ "$WITH_LOOM" = "1" ] && [ "$NO_LOOM" != "1" ] && echo "${LOOM_VERSION}" || echo "null")"
 }
 EOF
 
 cat > "${PREFIX}/update-check.json" <<EOF
 {
   "latest_veyl": "${VERSION}",
-  "latest_trace": "$([ "$NO_TRACE" = "1" ] && echo "null" || echo "${TRACE_VERSION}")"
+  "latest_trace": "$([ "$NO_TRACE" = "1" ] && echo "null" || echo "${TRACE_VERSION}")",
+  "latest_loom": "$([ "$WITH_LOOM" = "1" ] && [ "$NO_LOOM" != "1" ] && echo "${LOOM_VERSION}" || echo "null")"
 }
 EOF
 
@@ -132,6 +200,9 @@ echo "  ● Verified $("${BIN_DIR}/veyl" --version)"
 echo "  ● Verified $("${BIN_DIR}/veylc" --version)"
 if [ "$NO_TRACE" != "1" ] && [ -x "${BIN_DIR}/veyl-trace" ]; then
   echo "  ● Verified $("${BIN_DIR}/veyl-trace" --version)"
+fi
+if [ "$WITH_LOOM" = "1" ] && [ "$NO_LOOM" != "1" ] && [ -x "${BIN_DIR}/loom" ]; then
+  echo "  ● Verified $("${BIN_DIR}/loom" --version)"
 fi
 echo "  Toolchain installed to ${BIN_DIR}"
 echo "  Add to PATH: export PATH=\"${BIN_DIR}:\$PATH\""

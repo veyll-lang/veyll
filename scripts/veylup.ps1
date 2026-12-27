@@ -3,7 +3,10 @@ $ErrorActionPreference = "Stop"
 
 $Version = if ($env:VEYLL_VERSION) { $env:VEYLL_VERSION } else { "latest" }
 $TraceVersion = if ($env:VEYLL_TRACE_VERSION) { $env:VEYLL_TRACE_VERSION } else { "latest" }
+$LoomVersion = if ($env:VEYLL_LOOM_VERSION) { $env:VEYLL_LOOM_VERSION } else { "latest" }
 $NoTrace = ($env:VEYLL_NO_TRACE -eq "1" -or $env:VEYLL_NO_TRACE -eq "true")
+$NoLoom = ($env:VEYLL_NO_LOOM -eq "1" -or $env:VEYLL_NO_LOOM -eq "true")
+$WithLoom = ($env:VEYLL_WITH_LOOM -eq "1" -or $env:VEYLL_WITH_LOOM -eq "true")
 $Force = ($env:VEYLL_FORCE -eq "1" -or $env:VEYLL_FORCE -eq "true")
 $Prefix = if ($env:VEYLL_PREFIX) { $env:VEYLL_PREFIX } else { "$env:USERPROFILE\.veyll" }
 
@@ -30,6 +33,34 @@ if (-not $NoTrace -and $TraceVersion -eq "latest") {
     }
 }
 
+if (-not $NoLoom -and -not $WithLoom) {
+    if ([Environment]::UserInteractive) {
+        try {
+            $ans = Read-Host "  ? Install Veyll Loom package manager (loom, loom-server)? [Y/n]"
+            if ($ans -match "^[nN]") {
+                $NoLoom = $true
+            } else {
+                $WithLoom = $true
+            }
+        } catch {
+            $NoLoom = $true
+        }
+    } else {
+        $NoLoom = $true
+    }
+}
+
+if ($WithLoom -and -not $NoLoom -and $LoomVersion -eq "latest") {
+    try {
+        $lrel = Invoke-RestMethod -Uri "https://api.github.com/repos/veyll-lang/loom/releases/latest" -Headers @{ "User-Agent" = "veylup" }
+        $LoomVersion = $lrel.tag_name
+    } catch {
+        Write-Host "  ! Could not resolve veyll-lang/loom latest release; skipping loom."
+        $NoLoom = $true
+        $WithLoom = $false
+    }
+}
+
 $installedVeyl = $null
 $veylExe = Join-Path $binDir "veyl.exe"
 if (Test-Path $veylExe) {
@@ -45,6 +76,15 @@ if (Test-Path $traceExe) {
     try {
         $rawTVer = (& $traceExe --version 2>$null)
         if ($rawTVer -match "([0-9]+\.[0-9]+\.[0-9]+[^\s]*)") { $installedTrace = "v" + $Matches[1] }
+    } catch {}
+}
+
+$installedLoom = $null
+$loomExe = Join-Path $binDir "loom.exe"
+if (Test-Path $loomExe) {
+    try {
+        $rawLVer = (& $loomExe --version 2>$null)
+        if ($rawLVer -match "([0-9]+\.[0-9]+\.[0-9]+[^\s]*)") { $installedLoom = "v" + $Matches[1] }
     } catch {}
 }
 
@@ -124,17 +164,51 @@ try {
         }
     }
 
-    # 3. Ensure User PATH includes $binDir
+    # 3. Install or upgrade Loom (loom, loom-server) when selected
+    if ($WithLoom -and -not $NoLoom) {
+        if (-not $Force -and $installedLoom -eq $LoomVersion -and (Test-Path (Join-Path $binDir "loom-server.exe"))) {
+            Write-Host "  ● loom $LoomVersion is already up to date"
+        } else {
+            if ($installedLoom) {
+                Write-Host "  ▲ Upgrading loom $installedLoom -> $LoomVersion..."
+            } else {
+                Write-Host "  ▲ Installing loom $LoomVersion ($target)..."
+            }
+            $lBaseUrl = "https://github.com/veyll-lang/loom/releases/download/$LoomVersion"
+            $lArchive = "loom-$LoomVersion-$target.zip"
+            $lArchivePath = Join-Path $tmp $lArchive
+            $lSumsPath = Join-Path $tmp "SHA256SUMS.loom"
+            Invoke-WebRequest -Uri "$lBaseUrl/$lArchive" -OutFile $lArchivePath
+            Invoke-WebRequest -Uri "$lBaseUrl/SHA256SUMS" -OutFile $lSumsPath
+
+            $lActualHash = (Get-FileHash -Algorithm SHA256 -Path $lArchivePath).Hash.ToLowerInvariant()
+            $lExpectedLine = Get-Content $lSumsPath | Where-Object { $_ -match [regex]::Escape($lArchive) } | Select-Object -First 1
+            if ($lExpectedLine) {
+                $lExpectedHash = ($lExpectedLine -split "\s+")[0].ToLowerInvariant()
+                if ($lActualHash -ne $lExpectedHash) {
+                    throw "SHA-256 checksum mismatch for $lArchive"
+                }
+            }
+
+            $loomOut = Join-Path $tmp "loom-extract"
+            Expand-Archive -Path $lArchivePath -DestinationPath $loomOut -Force
+            Copy-Item (Join-Path $loomOut "loom-$LoomVersion-$target\loom.exe") (Join-Path $binDir "loom.exe") -Force
+            Copy-Item (Join-Path $loomOut "loom-$LoomVersion-$target\loom-server.exe") (Join-Path $binDir "loom-server.exe") -Force
+        }
+    }
+
+    # 4. Ensure User PATH includes $binDir
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
     if ($userPath -notlike "*$binDir*") {
         [Environment]::SetEnvironmentVariable("Path", "$userPath;$binDir", "User")
     }
 
-    # 4. Write toolchain metadata & run post-install verification
+    # 5. Write toolchain metadata & run post-install verification
     $meta = @{
         target = $target
         veyl = $Version
         trace = if ($NoTrace) { $null } else { $TraceVersion }
+        loom = if ($WithLoom -and -not $NoLoom) { $LoomVersion } else { $null }
         installed_at = (Get-Date).ToUniversalTime().ToString("o")
     } | ConvertTo-Json
     Set-Content -Path (Join-Path $Prefix "toolchain.json") -Value $meta -Encoding UTF8
@@ -142,6 +216,7 @@ try {
     $updCache = @{
         latest_veyl = $Version
         latest_trace = if ($NoTrace) { $null } else { $TraceVersion }
+        latest_loom = if ($WithLoom -and -not $NoLoom) { $LoomVersion } else { $null }
     } | ConvertTo-Json
     Set-Content -Path (Join-Path $Prefix "update-check.json") -Value $updCache -Encoding UTF8
 
@@ -153,6 +228,10 @@ try {
     if (-not $NoTrace -and (Test-Path (Join-Path $binDir "veyl-trace.exe"))) {
         $tCheck = (& (Join-Path $binDir "veyl-trace.exe") --version)
         Write-Host "  ● Verified $tCheck"
+    }
+    if ($WithLoom -and -not $NoLoom -and (Test-Path (Join-Path $binDir "loom.exe"))) {
+        $lCheck = (& (Join-Path $binDir "loom.exe") --version)
+        Write-Host "  ● Verified $lCheck"
     }
     Write-Host "  Toolchain installed to $binDir"
 } finally {
