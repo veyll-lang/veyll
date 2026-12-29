@@ -10,22 +10,41 @@ use veyl_syntax::span::{FileId, SourceMap, Span};
 
 /// Load a `.vyl` entry file and recursively resolve `mod` and `use` imports.
 pub fn load_project_module(entry_path: &Path) -> Result<(HirModule, SourceMap), Vec<Diagnostic>> {
+    load_project_module_with_override(entry_path, None)
+}
+
+/// Load a `.vyl` entry file using an in-memory `entry_source` buffer (for LSP live editing)
+/// while still resolving `std::*`, `mod`, and relative `use` imports from `entry_path`.
+pub fn load_project_module_from_source(
+    entry_path: &Path,
+    entry_source: &str,
+) -> Result<(HirModule, SourceMap), Vec<Diagnostic>> {
+    load_project_module_with_override(entry_path, Some(entry_source))
+}
+
+fn load_project_module_with_override(
+    entry_path: &Path,
+    entry_override: Option<&str>,
+) -> Result<(HirModule, SourceMap), Vec<Diagnostic>> {
     let mut source_map = SourceMap::new();
     let mut visited = BTreeSet::new();
     let mut collected_items = Vec::new();
 
-    let canonical_entry = std::fs::canonicalize(entry_path).map_err(|e| {
-        vec![Diagnostic::error(
-            format!("Failed to locate '{}': {}", entry_path.display(), e),
+    let canonical_entry =
+        std::fs::canonicalize(entry_path).unwrap_or_else(|_| entry_path.to_path_buf());
+    if entry_override.is_none() && !canonical_entry.exists() {
+        return Err(vec![Diagnostic::error(
+            format!("Failed to locate '{}'", entry_path.display()),
             Span::default(),
         )
-        .with_code(codes::MODULE_NOT_FOUND)]
-    })?;
+        .with_code(codes::MODULE_NOT_FOUND)]);
+    }
 
     load_recursive(
         &canonical_entry,
         &canonical_entry,
         true,
+        entry_override,
         &mut source_map,
         &mut visited,
         &mut collected_items,
@@ -46,6 +65,7 @@ fn load_recursive(
     file_path: &Path,
     entry_path: &Path,
     is_entry: bool,
+    entry_override: Option<&str>,
     source_map: &mut SourceMap,
     visited: &mut BTreeSet<PathBuf>,
     out_items: &mut Vec<Item>,
@@ -55,13 +75,27 @@ fn load_recursive(
         return Ok(());
     }
 
-    let source = std::fs::read_to_string(&canonical).map_err(|e| {
-        vec![Diagnostic::error(
-            format!("Failed to read module '{}': {}", canonical.display(), e),
-            Span::default(),
-        )
-        .with_code(codes::MODULE_NOT_FOUND)]
-    })?;
+    let source = if is_entry {
+        if let Some(buf) = entry_override {
+            buf.to_string()
+        } else {
+            std::fs::read_to_string(&canonical).map_err(|e| {
+                vec![Diagnostic::error(
+                    format!("Failed to read module '{}': {}", canonical.display(), e),
+                    Span::default(),
+                )
+                .with_code(codes::MODULE_NOT_FOUND)]
+            })?
+        }
+    } else {
+        std::fs::read_to_string(&canonical).map_err(|e| {
+            vec![Diagnostic::error(
+                format!("Failed to read module '{}': {}", canonical.display(), e),
+                Span::default(),
+            )
+            .with_code(codes::MODULE_NOT_FOUND)]
+        })?
+    };
 
     let file_id = source_map.add_file(canonical.display().to_string(), source.clone());
     let parsed = parse_file(file_id, &source);
@@ -98,6 +132,7 @@ fn load_recursive(
                     &canon_prelude,
                     entry_path,
                     false,
+                    None,
                     source_map,
                     visited,
                     out_items,
@@ -123,11 +158,15 @@ fn load_recursive(
                     .with_file(file_id)
                     .with_code(codes::MODULE_NOT_FOUND)]
                 })?;
-                load_recursive(&target, entry_path, false, source_map, visited, out_items)?;
+                load_recursive(
+                    &target, entry_path, false, None, source_map, visited, out_items,
+                )?;
             }
             Item::Use(u) => {
                 if let Some(target) = resolve_use_path(parent_dir, entry_path, &u.path) {
-                    load_recursive(&target, entry_path, false, source_map, visited, out_items)?;
+                    load_recursive(
+                        &target, entry_path, false, None, source_map, visited, out_items,
+                    )?;
                 } else {
                     let path_str: Vec<&str> = u.path.iter().map(|i| i.0.as_str()).collect();
                     return Err(vec![Diagnostic::error(
@@ -149,22 +188,47 @@ fn load_recursive(
     Ok(())
 }
 
-fn resolve_prelude_path(entry_path: &Path) -> Option<PathBuf> {
+fn resolve_std_file(entry_path: &Path, file_name: &str) -> Option<PathBuf> {
     if let Ok(std_env) = std::env::var("VEYLL_STD_PATH") {
-        let candidate = PathBuf::from(std_env).join("prelude.vyl");
+        let candidate = PathBuf::from(std_env).join(file_name);
         if candidate.is_file() {
             return Some(candidate);
         }
     }
     let mut cursor = entry_path.parent();
     while let Some(c) = cursor {
-        let candidate = c.join("std").join("prelude.vyl");
+        let candidate = c.join("std").join(file_name);
         if candidate.is_file() {
             return Some(candidate);
         }
         cursor = c.parent();
     }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            let candidate = exe_dir.join("..").join("std").join(file_name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+            let sibling = exe_dir.join("std").join(file_name);
+            if sibling.is_file() {
+                return Some(sibling);
+            }
+        }
+    }
+    if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+        let candidate = PathBuf::from(home)
+            .join(".veyll")
+            .join("std")
+            .join(file_name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
     None
+}
+
+fn resolve_prelude_path(entry_path: &Path) -> Option<PathBuf> {
+    resolve_std_file(entry_path, "prelude.vyl")
 }
 
 fn resolve_local_mod(dir: &Path, name: &str) -> Option<PathBuf> {
@@ -188,23 +252,8 @@ fn resolve_use_path(
         return None;
     }
     if path[0].0 == "std" && path.len() >= 2 {
-        let mod_name = &path[1].0;
-        if let Ok(std_env) = std::env::var("VEYLL_STD_PATH") {
-            let candidate = PathBuf::from(std_env).join(format!("{}.vyl", mod_name));
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-        // Walk up from entry_path looking for `std/<mod_name>.vyl`
-        let mut cursor = entry_path.parent();
-        while let Some(c) = cursor {
-            let candidate = c.join("std").join(format!("{}.vyl", mod_name));
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-            cursor = c.parent();
-        }
-        return None;
+        let file_name = format!("{}.vyl", path[1].0);
+        return resolve_std_file(entry_path, &file_name);
     }
 
     // Relative module path: `use foo::bar` -> `<dir>/foo.vyl` or `<dir>/foo/bar.vyl`

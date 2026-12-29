@@ -8,8 +8,9 @@ use anyhow::Result;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use veyl_hir::lower_module;
+use veyl_hir::module_loader::load_project_module_from_source;
 use veyl_query::{QueryDatabase, QueryStats};
 use veyl_solver::solve_module;
 use veyl_syntax::ast::Item;
@@ -181,7 +182,15 @@ impl LspServer {
         }
 
         if parse_errs.is_empty() {
-            match self.query_db.hir_query(doc_path) {
+            let hir_res = if let Some(fs_path) =
+                uri_to_fs_path(uri).filter(|p| p.parent().is_some_and(|parent| parent.exists()))
+            {
+                load_project_module_from_source(&fs_path, text)
+                    .map(|(hir, _)| std::sync::Arc::new(hir))
+            } else {
+                self.query_db.hir_query(doc_path)
+            };
+            match hir_res {
                 Err(errs) => {
                     for err in errs {
                         diagnostics.push(json!({
@@ -637,6 +646,54 @@ fn collect_symbols(text: &str) -> Vec<SymbolInfo> {
     out
 }
 
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let h1 = (bytes[i + 1] as char).to_digit(16);
+            let h2 = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(a), Some(b)) = (h1, h2) {
+                out.push(((a << 4) | b) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn uri_to_fs_path(uri: &str) -> Option<PathBuf> {
+    if let Some(rest) = uri.strip_prefix("file://") {
+        let decoded = percent_decode(rest);
+        let trimmed = if cfg!(windows) {
+            let bytes = decoded.as_bytes();
+            if bytes.len() >= 3
+                && bytes[0] == b'/'
+                && bytes[1].is_ascii_alphabetic()
+                && bytes[2] == b':'
+            {
+                &decoded[1..]
+            } else {
+                decoded.as_str()
+            }
+        } else {
+            decoded.as_str()
+        };
+        let p = PathBuf::from(trimmed);
+        return Some(p);
+    }
+    let p = PathBuf::from(uri);
+    if p.exists() {
+        Some(p)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -750,5 +807,24 @@ fn main() { spend(1500) }
         }));
         assert!(srv.is_shutdown());
         assert!(shut[0]["result"].is_null());
+    }
+
+    #[test]
+    fn test_uri_to_fs_path_and_std_imports() {
+        let p =
+            uri_to_fs_path("file:///d%3A/Projects/veyll-lang/packages/double-entry/src/lib.vyl")
+                .expect("should parse file URI");
+        let s = p.to_string_lossy().replace('\\', "/");
+        if cfg!(windows) {
+            assert_eq!(
+                s,
+                "d:/Projects/veyll-lang/packages/double-entry/src/lib.vyl"
+            );
+        } else {
+            assert_eq!(
+                s,
+                "/d:/Projects/veyll-lang/packages/double-entry/src/lib.vyl"
+            );
+        }
     }
 }
