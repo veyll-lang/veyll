@@ -1,4 +1,4 @@
-# veylup — Official Veyll + Trace toolchain installer & upgrader for Windows.
+﻿# veylup — Official Veyll + Trace toolchain installer & upgrader for Windows.
 $ErrorActionPreference = "Stop"
 
 $Version = if ($env:VEYLL_VERSION) { $env:VEYLL_VERSION } else { "latest" }
@@ -18,6 +18,21 @@ $arch = if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture 
 $target = "$arch-pc-windows-msvc"
 $binDir = Join-Path $Prefix "bin"
 New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+Get-ChildItem -Path $binDir -Filter "*.old*" -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+
+function Install-VeyllBinary {
+    param([string]$SourcePath, [string]$DestPath)
+    $oldPath = $null
+    if (Test-Path $DestPath) {
+        $suffix = [System.Guid]::NewGuid().ToString("N").Substring(0, 8)
+        $oldPath = "$DestPath.old.$suffix"
+        Move-Item -Path $DestPath -Destination $oldPath -Force
+    }
+    Copy-Item -Path $SourcePath -Destination $DestPath -Force
+    if ($oldPath) {
+        Remove-Item $oldPath -Force -ErrorAction SilentlyContinue
+    }
+}
 
 if ($Version -eq "latest") {
     $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/veyll-lang/veyll/releases/latest" -Headers @{ "User-Agent" = "veylup" }
@@ -121,8 +136,8 @@ try {
         Expand-Archive -Path $archivePath -DestinationPath $veyllOut -Force
         $extracted = Get-ChildItem -Path $veyllOut -Directory | Select-Object -First 1
         $srcRoot = if ($extracted) { $extracted.FullName } else { $veyllOut }
-        Copy-Item (Join-Path $srcRoot "veyl.exe") (Join-Path $binDir "veyl.exe") -Force
-        Copy-Item (Join-Path $srcRoot "veylc.exe") (Join-Path $binDir "veylc.exe") -Force
+        Install-VeyllBinary (Join-Path $srcRoot "veyl.exe") (Join-Path $binDir "veyl.exe")
+        Install-VeyllBinary (Join-Path $srcRoot "veylc.exe") (Join-Path $binDir "veylc.exe")
         if (Test-Path (Join-Path $srcRoot "std")) {
             $destStd = Join-Path $Prefix "std"
             if (Test-Path $destStd) { Remove-Item -Recurse -Force $destStd }
@@ -159,7 +174,7 @@ try {
             $traceOut = Join-Path $tmp "trace-extract"
             Expand-Archive -Path $tArchivePath -DestinationPath $traceOut -Force
             Get-ChildItem -Path $traceOut -Recurse -File -Filter "veyl-trace*.exe" | ForEach-Object {
-                Copy-Item $_.FullName (Join-Path $binDir $_.Name) -Force
+                Install-VeyllBinary $_.FullName (Join-Path $binDir $_.Name)
             }
         }
     }
@@ -192,8 +207,8 @@ try {
 
             $loomOut = Join-Path $tmp "loom-extract"
             Expand-Archive -Path $lArchivePath -DestinationPath $loomOut -Force
-            Copy-Item (Join-Path $loomOut "loom-$LoomVersion-$target\loom.exe") (Join-Path $binDir "loom.exe") -Force
-            Copy-Item (Join-Path $loomOut "loom-$LoomVersion-$target\loom-server.exe") (Join-Path $binDir "loom-server.exe") -Force
+            Install-VeyllBinary (Join-Path $loomOut "loom-$LoomVersion-$target\loom.exe") (Join-Path $binDir "loom.exe")
+            Install-VeyllBinary (Join-Path $loomOut "loom-$LoomVersion-$target\loom-server.exe") (Join-Path $binDir "loom-server.exe")
         }
     }
 
