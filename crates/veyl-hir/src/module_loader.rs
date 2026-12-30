@@ -53,6 +53,7 @@ fn load_project_module_with_override(
     let merged = Module {
         file_id: FileId::new(0),
         no_prelude: false,
+        doc: Vec::new(),
         items: collected_items,
         span: Span::default(),
     };

@@ -45,6 +45,7 @@ pub enum Token {
 
     // Doc comment
     DocComment(String),
+    InnerDocComment(String),
 
     // Types
     IntType,
@@ -137,6 +138,7 @@ impl fmt::Display for Token {
             Token::At => write!(f, "@"),
             Token::Hash => write!(f, "#"),
             Token::DocComment(s) => write!(f, "///{}", s),
+            Token::InnerDocComment(s) => write!(f, "//!{}", s),
             Token::IntType => write!(f, "Int"),
             Token::FloatType => write!(f, "Float"),
             Token::BoolType => write!(f, "Bool"),
@@ -300,6 +302,28 @@ impl Lexer {
                     }
                 }
                 Ok(Token::DocComment(text.trim().to_string()))
+            }
+            '/' if self.peek_char() == '/' && self.peek_char_at(2) == '!' => {
+                self.advance(); // /
+                self.advance(); // /
+                self.advance(); // !
+                let mut text = String::new();
+                while !self.is_at_end() && self.current_char() != '\n' {
+                    let ch = self.advance();
+                    if ch != '\r' {
+                        text.push(ch);
+                    }
+                }
+                Ok(Token::InnerDocComment(text.trim().to_string()))
+            }
+            '/' if self.peek_char() == '*'
+                && self.peek_char_at(2) == '*'
+                && self.peek_char_at(3) != '/' =>
+            {
+                Ok(self.scan_block_doc_comment(false))
+            }
+            '/' if self.peek_char() == '*' && self.peek_char_at(2) == '!' => {
+                Ok(self.scan_block_doc_comment(true))
             }
             '+' => {
                 self.advance();
@@ -529,18 +553,61 @@ impl Lexer {
         false
     }
 
+    fn scan_block_doc_comment(&mut self, is_inner: bool) -> Token {
+        self.advance(); // /
+        self.advance(); // *
+        self.advance(); // * or !
+        let mut raw = String::new();
+        while !self.is_at_end() {
+            if self.current_char() == '*' && self.peek_char() == '/' {
+                self.advance(); // *
+                self.advance(); // /
+                break;
+            }
+            let ch = self.advance();
+            if ch != '\r' {
+                raw.push(ch);
+            }
+        }
+        let cleaned_lines: Vec<String> = raw
+            .lines()
+            .map(|line| {
+                let t = line.trim_start();
+                if let Some(rest) = t.strip_prefix('*') {
+                    rest.strip_prefix(' ').unwrap_or(rest).to_string()
+                } else {
+                    line.trim().to_string()
+                }
+            })
+            .collect();
+        let joined = cleaned_lines.join("\n").trim().to_string();
+        if is_inner {
+            Token::InnerDocComment(joined)
+        } else {
+            Token::DocComment(joined)
+        }
+    }
+
     fn skip_whitespace_and_comments(&mut self) {
         while !self.is_at_end() {
             let c = self.current_char();
             if c.is_whitespace() {
                 self.advance();
-            } else if c == '/' && self.peek_char() == '/' && self.peek_char_at(2) != '/' {
-                // Regular line comment (preserve /// doc comments as tokens)
+            } else if c == '/'
+                && self.peek_char() == '/'
+                && self.peek_char_at(2) != '/'
+                && self.peek_char_at(2) != '!'
+            {
+                // Regular line comment (preserve /// and //! doc comments as tokens)
                 while !self.is_at_end() && self.current_char() != '\n' {
                     self.advance();
                 }
-            } else if c == '/' && self.peek_char() == '*' {
-                // Block comment
+            } else if c == '/'
+                && self.peek_char() == '*'
+                && !((self.peek_char_at(2) == '*' && self.peek_char_at(3) != '/')
+                    || self.peek_char_at(2) == '!')
+            {
+                // Block comment (preserve /** ... */ and /*! ... */ doc comments as tokens)
                 self.advance(); // /
                 self.advance(); // *
                 while !self.is_at_end() {

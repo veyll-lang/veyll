@@ -13,6 +13,27 @@ pub struct VeylManifest {
     pub dependencies: BTreeMap<String, DependencySpec>,
     #[serde(default)]
     pub constraints: BTreeMap<String, String>,
+    #[serde(default)]
+    pub workspace: Option<WorkspaceSection>,
+}
+
+/// Optional `[workspace]` section in `veyl.toml`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct WorkspaceSection {
+    #[serde(default)]
+    pub members: Vec<String>,
+}
+
+/// Flexible manifest allowing workspace-only `veyl.toml` without `[package]`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WorkspaceOrPackageManifest {
+    pub package: Option<PackageMeta>,
+    #[serde(default)]
+    pub dependencies: BTreeMap<String, DependencySpec>,
+    #[serde(default)]
+    pub constraints: BTreeMap<String, String>,
+    #[serde(default)]
+    pub workspace: Option<WorkspaceSection>,
 }
 
 /// Package metadata section `[package]`.
@@ -24,6 +45,29 @@ pub struct PackageMeta {
     pub edition: String,
     #[serde(default)]
     pub description: String,
+    #[serde(default)]
+    pub class: Option<String>,
+}
+
+/// Load a `veyl.toml` that may define `[package]`, `[workspace]`, or both.
+pub fn load_workspace_manifest(
+    project_dir: &Path,
+) -> Result<WorkspaceOrPackageManifest, Vec<String>> {
+    let manifest_path = project_dir.join("veyl.toml");
+    let raw = std::fs::read_to_string(&manifest_path).map_err(|e| {
+        vec![format!(
+            "Failed to read manifest '{}': {}",
+            manifest_path.display(),
+            e
+        )]
+    })?;
+    toml::from_str::<WorkspaceOrPackageManifest>(&raw).map_err(|e| {
+        vec![format!(
+            "Invalid manifest '{}': {}",
+            manifest_path.display(),
+            e
+        )]
+    })
 }
 
 fn default_edition() -> String {

@@ -9,6 +9,7 @@ use std::fmt;
 pub struct Module {
     pub file_id: FileId,
     pub no_prelude: bool,
+    pub doc: Vec<String>,
     pub items: Vec<Item>,
     pub span: Span,
 }
@@ -36,6 +37,7 @@ pub enum Item {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModDecl {
     pub is_pub: bool,
+    pub doc: Vec<String>,
     pub name: Ident,
     pub span: Span,
 }

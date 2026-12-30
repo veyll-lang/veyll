@@ -180,6 +180,7 @@ impl Resolver {
 
         Ok(HirModule {
             file_id: self.file_id,
+            doc: ast.doc,
             states,
             consts,
             structs,
@@ -223,6 +224,7 @@ impl Resolver {
             });
         }
         Ok(HirTrait {
+            is_pub: ast.is_pub,
             doc: ast.doc,
             name: ast.name.0,
             methods,
@@ -265,6 +267,7 @@ impl Resolver {
             });
         }
         Ok(HirStruct {
+            is_pub: ast.is_pub,
             doc: ast.doc,
             name: ast.name.0,
             type_params: self.resolve_type_params(ast.type_params),
@@ -287,6 +290,7 @@ impl Resolver {
             });
         }
         Ok(HirEnum {
+            is_pub: ast.is_pub,
             doc: ast.doc,
             name: ast.name.0,
             type_params: self.resolve_type_params(ast.type_params),
@@ -299,6 +303,7 @@ impl Resolver {
         let ty = self.resolve_type(ast.ty)?;
         let value = self.resolve_expr(ast.value)?;
         Ok(HirConst {
+            is_pub: ast.is_pub,
             doc: ast.doc,
             name: ast.name.0,
             ty,
@@ -315,6 +320,7 @@ impl Resolver {
         self.temporal_param = None;
 
         Ok(HirState {
+            is_pub: ast.is_pub,
             doc: ast.doc,
             name: ast.name.0,
             temporal_param,
@@ -345,6 +351,7 @@ impl Resolver {
         self.temporal_param = None;
 
         Ok(HirConstraint {
+            is_pub: true,
             doc: ast.doc,
             name: ast.name.0,
             is_invariant: ast.is_invariant,
@@ -399,6 +406,7 @@ impl Resolver {
         }
 
         Ok(HirBranch {
+            is_pub: ast.is_pub,
             doc: ast.doc,
             name: ast.name.0,
             params,
@@ -448,6 +456,7 @@ impl Resolver {
         }
 
         Ok(HirFunction {
+            is_pub: ast.is_pub,
             doc: ast.doc,
             intrinsic: ast.intrinsic,
             name: ast.name.0,

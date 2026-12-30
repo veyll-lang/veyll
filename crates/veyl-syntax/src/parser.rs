@@ -33,6 +33,14 @@ impl Parser {
         let mut items = Vec::new();
         let mut errors = Vec::new();
         let mut no_prelude = false;
+        let mut module_doc = Vec::new();
+
+        while let Token::InnerDocComment(line) = self.current_token().clone() {
+            for l in line.lines() {
+                module_doc.push(l.to_string());
+            }
+            self.advance();
+        }
 
         if matches!(self.current_token(), Token::Hash) {
             self.advance();
@@ -53,6 +61,15 @@ impl Parser {
         }
 
         while !self.is_at_end() {
+            while let Token::InnerDocComment(line) = self.current_token().clone() {
+                for l in line.lines() {
+                    module_doc.push(l.to_string());
+                }
+                self.advance();
+            }
+            if self.is_at_end() {
+                break;
+            }
             match self.parse_item() {
                 Ok(item) => items.push(item),
                 Err(e) => {
@@ -67,6 +84,7 @@ impl Parser {
         let module = Module {
             file_id: self.file_id,
             no_prelude,
+            doc: module_doc,
             items,
             span: Span::new(start, start, loc, loc),
         };
@@ -100,7 +118,9 @@ impl Parser {
     fn parse_item(&mut self) -> Result<Item, Diagnostic> {
         let mut doc = Vec::new();
         while let Token::DocComment(line) = self.current_token().clone() {
-            doc.push(line);
+            for l in line.lines() {
+                doc.push(l.to_string());
+            }
             self.advance();
         }
 
@@ -124,7 +144,7 @@ impl Parser {
         }
 
         match self.current_token() {
-            Token::Mod => self.parse_mod_decl(is_pub).map(Item::Mod),
+            Token::Mod => self.parse_mod_decl(is_pub, doc).map(Item::Mod),
             Token::Use => self.parse_use_decl(is_pub).map(Item::Use),
             Token::State => self.parse_state_decl(is_pub, doc).map(Item::State),
             Token::Const => self.parse_const_decl(is_pub, doc).map(Item::Const),
@@ -151,7 +171,7 @@ impl Parser {
         }
     }
 
-    fn parse_mod_decl(&mut self, is_pub: bool) -> Result<ModDecl, Diagnostic> {
+    fn parse_mod_decl(&mut self, is_pub: bool, doc: Vec<String>) -> Result<ModDecl, Diagnostic> {
         let start_span = self.current_span();
         self.consume(Token::Mod, "Expected 'mod'")?;
         let name = self.consume_ident("Expected module name")?;
@@ -159,6 +179,7 @@ impl Parser {
         let end_span = self.previous_span();
         Ok(ModDecl {
             is_pub,
+            doc,
             name,
             span: start_span.merge(end_span),
         })
@@ -1726,5 +1747,42 @@ fn compute(x: Int) : Int {
         let parsed = parse_file(FileId::new(0), src);
         assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
         assert_eq!(parsed.module.items.len(), 1);
+    }
+
+    #[test]
+    fn test_parse_outer_and_inner_doc_comments() {
+        let src = r#"//! Module overview line 1
+/*!
+ * Module overview block line 2
+ */
+#![no_prelude]
+
+/**
+ * Outer block doc for Balance.
+ */
+pub state Balance(t) : Int = 100
+
+/// Outer line doc for mod sub.
+pub mod sub
+"#;
+        let parsed = parse_file(FileId::new(0), src);
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        assert_eq!(parsed.module.doc.len(), 2);
+        assert!(parsed.module.doc[0].contains("Module overview line 1"));
+        assert!(parsed.module.doc[1].contains("Module overview block line 2"));
+        match &parsed.module.items[0] {
+            crate::ast::Item::State(s) => {
+                assert!(s.is_pub);
+                assert_eq!(s.doc, vec!["Outer block doc for Balance."]);
+            }
+            other => panic!("Expected State, got {:?}", other),
+        }
+        match &parsed.module.items[1] {
+            crate::ast::Item::Mod(m) => {
+                assert!(m.is_pub);
+                assert_eq!(m.doc, vec!["Outer line doc for mod sub."]);
+            }
+            other => panic!("Expected Mod, got {:?}", other),
+        }
     }
 }

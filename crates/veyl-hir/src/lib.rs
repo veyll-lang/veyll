@@ -12,6 +12,7 @@ use veyl_syntax::span::{FileId, Span};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HirModule {
     pub file_id: FileId,
+    pub doc: Vec<String>,
     pub states: Vec<HirState>,
     pub consts: Vec<HirConst>,
     pub structs: Vec<HirStruct>,
@@ -34,6 +35,7 @@ pub struct HirTypeParam {
 /// Resolved state declaration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HirState {
+    pub is_pub: bool,
     pub doc: Vec<String>,
     pub name: String,
     pub temporal_param: String,
@@ -45,6 +47,7 @@ pub struct HirState {
 /// Resolved constant declaration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HirConst {
+    pub is_pub: bool,
     pub doc: Vec<String>,
     pub name: String,
     pub ty: HirType,
@@ -55,6 +58,7 @@ pub struct HirConst {
 /// Resolved struct declaration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HirStruct {
+    pub is_pub: bool,
     pub doc: Vec<String>,
     pub name: String,
     pub type_params: Vec<HirTypeParam>,
@@ -72,6 +76,7 @@ pub struct HirField {
 /// Resolved enum declaration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HirEnum {
+    pub is_pub: bool,
     pub doc: Vec<String>,
     pub name: String,
     pub type_params: Vec<HirTypeParam>,
@@ -82,6 +87,7 @@ pub struct HirEnum {
 /// Resolved trait declaration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HirTrait {
+    pub is_pub: bool,
     pub doc: Vec<String>,
     pub name: String,
     pub methods: Vec<HirTraitMethod>,
@@ -115,6 +121,7 @@ pub struct HirVariant {
 /// Resolved constraint or invariant declaration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HirConstraint {
+    pub is_pub: bool,
     pub doc: Vec<String>,
     pub name: String,
     pub is_invariant: bool,
@@ -128,6 +135,7 @@ pub struct HirConstraint {
 /// Resolved branch declaration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HirBranch {
+    pub is_pub: bool,
     pub doc: Vec<String>,
     pub name: String,
     pub params: Vec<HirParam>,
@@ -172,6 +180,7 @@ pub struct HirContract {
 /// Resolved function.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HirFunction {
+    pub is_pub: bool,
     pub doc: Vec<String>,
     pub intrinsic: Option<String>,
     pub name: String,

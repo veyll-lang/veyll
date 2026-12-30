@@ -161,16 +161,34 @@ enum Commands {
         #[arg(short = 'j', long, default_value = "0")]
         threads: usize,
     },
-    /// Generate Markdown or HTML documentation from `///` doc comments
+    /// Generate local, offline-first interactive HTML (or single-file md/html) documentation
     Doc {
-        /// Input .vyl file
-        file: PathBuf,
-        /// Output format (`md` or `html`)
-        #[arg(long, default_value = "md")]
-        format: String,
-        /// Output file path
+        /// Package directory, workspace root, or .vyl file (defaults to current directory)
+        file: Option<PathBuf>,
+        /// Output format (`site`, `md`, or `html`)
+        #[arg(long)]
+        format: Option<String>,
+        /// Output directory (site mode, default `target/doc`) or file path (`--format md|html`)
         #[arg(short, long)]
         out: Option<PathBuf>,
+        /// Build documentation for all workspace members and generate a unified root index
+        #[arg(long)]
+        workspace: bool,
+        /// Skip generating docs for local path dependencies
+        #[arg(long)]
+        no_deps: bool,
+        /// Open the generated index.html in the default browser
+        #[arg(long)]
+        open: bool,
+        /// Include non-pub items in the generated documentation
+        #[arg(long)]
+        document_private_items: bool,
+        /// Fail on broken intra-doc links (`[`Symbol`]`)
+        #[arg(long)]
+        check_links: bool,
+        /// Extract and verify fenced .vyl doc examples with `veyl check`
+        #[arg(long)]
+        test: bool,
     },
     /// Start the Veyll Language Server Protocol (LSP) server over stdio
     Lsp {
@@ -361,7 +379,27 @@ fn main() -> Result<()> {
             iterations,
             threads,
         } => cmd_bench(file, iterations, threads),
-        Commands::Doc { file, format, out } => cmd_doc(file, format, out),
+        Commands::Doc {
+            file,
+            format,
+            out,
+            workspace,
+            no_deps,
+            open,
+            document_private_items,
+            check_links,
+            test,
+        } => cmd_doc(
+            file,
+            format,
+            out,
+            workspace,
+            no_deps,
+            open,
+            document_private_items,
+            check_links,
+            test,
+        ),
         Commands::Lsp { stdio: _ } => veyl_lsp::run_stdio_server(),
         Commands::Debug {
             file,
@@ -780,21 +818,123 @@ fn cmd_bench(file: PathBuf, iterations: usize, threads: usize) -> Result<()> {
     }
 }
 
-fn cmd_doc(file: PathBuf, format: String, out: Option<PathBuf>) -> Result<()> {
-    let fmt = DocFormat::from_str_opt(&format)
-        .ok_or_else(|| anyhow::anyhow!("Invalid --format '{}': expected md or html", format))?;
-    match doc_file(&file, fmt, out.as_deref()) {
-        Ok(out_path) => {
-            println!(
-                "\n  VEYLL {} · documentation\n\n  {} Wrote {}\n",
-                VERSION,
-                StatusMarker::Satisfied.as_str(),
-                out_path.display()
-            );
-            Ok(())
+#[allow(clippy::too_many_arguments)]
+fn cmd_doc(
+    file: Option<PathBuf>,
+    format: Option<String>,
+    out: Option<PathBuf>,
+    workspace: bool,
+    no_deps: bool,
+    open: bool,
+    document_private_items: bool,
+    check_links: bool,
+    run_doc_tests: bool,
+) -> Result<()> {
+    let target = file.unwrap_or_else(|| PathBuf::from("."));
+
+    // Preserve single-file `--format md|html` mode for direct file exports
+    if let Some(ref fmt_str) = format {
+        if !fmt_str.eq_ignore_ascii_case("site") && target.is_file() && !workspace {
+            let fmt = DocFormat::from_str_opt(fmt_str).ok_or_else(|| {
+                anyhow::anyhow!("Invalid --format '{}': expected site, md, or html", fmt_str)
+            })?;
+            return match doc_file(&target, fmt, out.as_deref()) {
+                Ok(out_path) => {
+                    println!(
+                        "\n  VEYLL {} · documentation\n\n  {} Wrote {}\n",
+                        VERSION,
+                        StatusMarker::Satisfied.as_str(),
+                        out_path.display()
+                    );
+                    Ok(())
+                }
+                Err(errors) => print_errors_and_exit(&target, errors),
+            };
         }
-        Err(errors) => print_errors_and_exit(&file, errors),
     }
+
+    let out_dir = out.unwrap_or_else(|| {
+        if target.is_dir() {
+            target.join("target").join("doc")
+        } else {
+            PathBuf::from("target").join("doc")
+        }
+    });
+    let opts = veylc::DocSiteOptions {
+        out_dir,
+        workspace,
+        no_deps,
+        document_private_items,
+        check_links,
+        run_doc_tests,
+    };
+
+    let report = veylc::build_doc_site(&target, &opts).map_err(anyhow::Error::msg)?;
+    println!("\n  VEYLL {} · offline documentation\n", VERSION);
+    println!(
+        "  ├─ {} Packages   {} ({} pages · {} items)",
+        StatusMarker::Satisfied.as_str(),
+        report.packages.join(", "),
+        report.pages_generated,
+        report.items_documented
+    );
+    println!(
+        "  ├─ {} Output     {}",
+        StatusMarker::Satisfied.as_str(),
+        report.root_index.display()
+    );
+    if check_links {
+        if report.broken_links.is_empty() {
+            println!(
+                "  ├─ {} Links      0 broken intra-doc links",
+                StatusMarker::Satisfied.as_str()
+            );
+        } else {
+            for link in &report.broken_links {
+                println!(
+                    "  ├─ {} Broken     [`{}`]",
+                    StatusMarker::Violated.as_str(),
+                    link
+                );
+            }
+        }
+    }
+    if run_doc_tests {
+        println!(
+            "  └─ {} Doc tests  {} passed · {} failed",
+            if report.doc_tests_failed == 0 {
+                StatusMarker::Satisfied.as_str()
+            } else {
+                StatusMarker::Violated.as_str()
+            },
+            report.doc_tests_passed,
+            report.doc_tests_failed
+        );
+    }
+    println!();
+
+    if open {
+        if cfg!(windows) {
+            let _ = std::process::Command::new("cmd")
+                .args(["/C", "start", "", &report.root_index.display().to_string()])
+                .spawn();
+        } else if cfg!(target_os = "macos") {
+            let _ = std::process::Command::new("open")
+                .arg(&report.root_index)
+                .spawn();
+        } else {
+            let _ = std::process::Command::new("xdg-open")
+                .arg(&report.root_index)
+                .spawn();
+        }
+    }
+
+    if (check_links && !report.broken_links.is_empty())
+        || (run_doc_tests && report.doc_tests_failed > 0)
+    {
+        std::process::exit(1);
+    }
+    Ok(())
 }
 
 fn cmd_debug(file: PathBuf, stream_json: bool, break_tick: Option<i64>) -> Result<()> {

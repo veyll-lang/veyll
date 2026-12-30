@@ -1,8 +1,10 @@
 //! veylc — Veyll compiler library & driver.
 
 pub mod docgen;
+pub mod docsite;
 pub mod manifest;
 pub use docgen::{generate_docs, DocFormat};
+pub use docsite::{build_doc_site, DocSiteOptions, DocSiteReport};
 pub use manifest::{
     load_manifest, resolve_manifest, verify_lockfile, write_lockfile, VeylLockfile, VeylManifest,
 };

@@ -1308,3 +1308,139 @@ fn test_v10_help_and_uninstall_dry_run_and_prefix() {
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn test_v10_doc_site_determinism_links_and_offline() {
+    let tmp = std::env::temp_dir().join("veyll_v10_doc_site_integration");
+    let _ = std::fs::remove_dir_all(&tmp);
+    let ws = tmp.join("ws");
+    let pkg_a = ws.join("ledger_core");
+    let pkg_b = ws.join("treasury");
+    std::fs::create_dir_all(pkg_a.join("src")).unwrap();
+    std::fs::create_dir_all(pkg_b.join("src")).unwrap();
+
+    std::fs::write(
+        ws.join("veyl.toml"),
+        "[workspace]\nmembers = [\"ledger_core\", \"treasury\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        pkg_a.join("veyl.toml"),
+        "[package]\nname = \"ledger_core\"\nversion = \"1.0.0\"\ndescription = \"Core ledger\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        pkg_b.join("veyl.toml"),
+        "[package]\nname = \"treasury\"\nversion = \"1.0.0\"\ndescription = \"Treasury rules\"\n[dependencies]\nledger_core = { path = \"../ledger_core\" }\n",
+    )
+    .unwrap();
+
+    std::fs::write(
+        pkg_a.join("src/ledger.vyl"),
+        r#"//! Core temporal ledger module.
+
+/**
+ * Primary account balance indexed by tick `t`.
+ */
+pub state Balance(t) : Int = 1000
+
+/// Ensures [`Balance`] never goes negative.
+/// # Invariants
+/// Holds for all valid trajectories.
+invariant NonNeg {
+  forall t: Balance(t) >= 0
+}
+
+/// Settle `amt` atomically.
+/// # Examples
+/// ```vyl
+/// state X(t) : Int = 10
+/// constraint Pos { forall t: X(t) >= 0 }
+/// ```
+pub branch settle(amt: Int) {
+  commit ~> Balance(t + 1) = Balance(t) - amt
+  revert ~> Balance(t + 1) = Balance(t)
+}
+
+/// Helper function.
+pub fn cap(x: Int) : Int {
+  return x
+}
+
+fn secret_helper() : Int {
+  return 0
+}
+"#,
+    )
+    .unwrap();
+
+    std::fs::write(
+        pkg_b.join("src/vault.vyl"),
+        "//! Treasury module referencing [`Balance`].\npub struct Vault { limit: Int }\n",
+    )
+    .unwrap();
+
+    let out1 = tmp.join("doc_out_1");
+    let out2 = tmp.join("doc_out_2");
+
+    for out_dir in [&out1, &out2] {
+        let res = Command::new(veyl_bin())
+            .args(["doc", "--workspace", "--check-links", "--test", "--out"])
+            .arg(out_dir)
+            .arg(&ws)
+            .output()
+            .unwrap();
+        assert!(
+            res.status.success(),
+            "veyl doc failed:\nstdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&res.stdout),
+            String::from_utf8_lossy(&res.stderr)
+        );
+    }
+
+    // Verify deterministic byte-for-byte identical outputs
+    for rel in [
+        "index.html",
+        "search-index.json",
+        "search-index.js",
+        "assets/veyll-doc.css",
+        "assets/veyll-doc.js",
+        "ledger_core/index.html",
+        "ledger_core/ledger.html",
+        "treasury/index.html",
+        "treasury/vault.html",
+    ] {
+        let a = std::fs::read(out1.join(rel)).unwrap();
+        let b = std::fs::read(out2.join(rel)).unwrap();
+        assert_eq!(a, b, "non-deterministic output for {}", rel);
+    }
+
+    // Zero external URLs, private item excluded by default, responsive & reduced-motion present
+    let ledger_html = std::fs::read_to_string(out1.join("ledger_core/ledger.html")).unwrap();
+    assert!(!ledger_html.contains("http://") && !ledger_html.contains("https://"));
+    assert!(ledger_html.contains("Live Constraint Explorer"));
+    assert!(ledger_html.contains("section-invariants"));
+    assert!(ledger_html.contains("section-examples"));
+    assert!(!ledger_html.contains("secret_helper"));
+
+    let css = std::fs::read_to_string(out1.join("assets/veyll-doc.css")).unwrap();
+    assert!(css.contains("#07090D"));
+    assert!(css.contains("#EEF2F7"));
+    assert!(css.contains("prefers-reduced-motion: reduce"));
+
+    // Broken intra-doc link fails `--check-links`
+    std::fs::write(
+        pkg_b.join("src/vault.vyl"),
+        "//! Broken link [`DoesNotExist`].\npub struct Vault { limit: Int }\n",
+    )
+    .unwrap();
+    let bad = Command::new(veyl_bin())
+        .args(["doc", "--workspace", "--check-links", "--out"])
+        .arg(tmp.join("doc_bad"))
+        .arg(&ws)
+        .output()
+        .unwrap();
+    assert!(!bad.status.success());
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
