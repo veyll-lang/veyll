@@ -1,5 +1,5 @@
-﻿# veylup — Official Veyll + Trace toolchain installer & upgrader for Windows.
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
+# veylup - Official Veyll + Trace toolchain installer and upgrader for Windows.
 
 $Version = if ($env:VEYLL_VERSION) { $env:VEYLL_VERSION } else { "latest" }
 $TraceVersion = if ($env:VEYLL_TRACE_VERSION) { $env:VEYLL_TRACE_VERSION } else { "latest" }
