@@ -14,6 +14,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.3] — 2026-12-30
+
+### Added
+- **Offline Interactive `veyl doc` Site Generator (`veyl-syntax`, `veyl-hir`, `veylc`, `veyl`)**:
+  - Added outer (`///`, `/** ... */`) and inner (`//!`, `/*! ... */`) doc comment extraction and visibility propagation (`is_pub`).
+  - Built zero-CDN, deterministic static HTML/CSS/JS documentation site generation under `target/doc/` with dark (`Obsidian`) and light (`Paper Chalk`) themes, Veyll-themed custom scrollbars, 60fps scroll-reveal timeline spine, reading progress rail, live constraint explorers, copyable `.vyl` code blocks, line-numbered source views, and offline command-palette search (`/` / `⌘K`).
+  - Added `--workspace`, `--no-deps`, `--open`, `--document-private-items`, `--check-links`, `--test`, and `--out` CLI flags.
+
+### Fixed
+- **LSP & HIR Import Resolution (`veyl-lsp`, `veyl-hir`)**:
+  - Resolved `std` and relative module imports in LSP diagnostics.
+
+---
+
 ## [1.0.1] — 2026-12-26
 
 ### Added

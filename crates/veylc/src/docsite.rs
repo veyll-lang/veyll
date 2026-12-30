@@ -1866,6 +1866,10 @@ const DOC_CSS: &str = r#":root, [data-theme="dark"] {
   --amber: #E5A93C;
   --coral: #F45B69;
   --cyan: #2CC7D0;
+  --scroll-track: #0A0C10;
+  --scroll-thumb: #2A3246;
+  --scroll-thumb-hover: #5B6BF8;
+  --scroll-thumb-active: #34D399;
   --ease-swiss: cubic-bezier(0.2, 0, 0, 1);
 }
 
@@ -1882,6 +1886,10 @@ const DOC_CSS: &str = r#":root, [data-theme="dark"] {
   --amber: #B57812;
   --coral: #CC2936;
   --cyan: #0D8A94;
+  --scroll-track: #E3E8F0;
+  --scroll-thumb: #B6C1D4;
+  --scroll-thumb-hover: #3E4CE0;
+  --scroll-thumb-active: #0F8A5F;
 }
 
 * { box-sizing: border-box; }
@@ -1890,6 +1898,37 @@ h1, h2, h3, .brand-name { font-family: 'Space Grotesk', 'Inter', sans-serif; let
 code, pre, kbd { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
 a { color: var(--indigo); text-decoration: none; }
 a:hover { text-decoration: underline; }
+
+html, .left-rail, .right-rail, .search-results, .sig-line, .code-block pre, .source-card, .table-wrap {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+}
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: var(--scroll-track); }
+::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border-radius: 999px;
+  border: 2px solid var(--scroll-track);
+}
+::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
+::-webkit-scrollbar-thumb:active { background: var(--scroll-thumb-active); }
+::-webkit-scrollbar-corner { background: var(--scroll-track); }
+
+.left-rail::-webkit-scrollbar,
+.right-rail::-webkit-scrollbar,
+.search-results::-webkit-scrollbar,
+.sig-line::-webkit-scrollbar,
+.code-block pre::-webkit-scrollbar,
+.source-card::-webkit-scrollbar,
+.table-wrap::-webkit-scrollbar { width: 6px; height: 6px; }
+.left-rail::-webkit-scrollbar-thumb,
+.right-rail::-webkit-scrollbar-thumb,
+.search-results::-webkit-scrollbar-thumb,
+.sig-line::-webkit-scrollbar-thumb,
+.code-block pre::-webkit-scrollbar-thumb,
+.source-card::-webkit-scrollbar-thumb,
+.table-wrap::-webkit-scrollbar-thumb { border-width: 1px; }
 
 .progress-rail { position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 60; background: transparent; }
 .progress-fill { height: 100%; width: 100%; transform-origin: left center; transform: scaleX(0); background: linear-gradient(90deg, var(--indigo), var(--mint)); transition: transform 80ms linear; }
