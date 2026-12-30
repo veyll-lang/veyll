@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 # veylup - Official Veyll + Trace toolchain installer and upgrader for Windows.
 
 $Version = if ($env:VEYLL_VERSION) { $env:VEYLL_VERSION } else { "latest" }
